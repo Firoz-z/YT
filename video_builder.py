@@ -60,8 +60,7 @@ def _draw_wrapped(draw, text, font, color, y, padding=80):
 # ---------- frame builders ----------
 
 def _make_frame(word_data: dict, show_phonetic=False,
-                show_definition=False, show_example=False,
-                is_endcard=False) -> Image.Image:
+                show_definition=False, show_example=False) -> Image.Image:
     img = _make_bg()
     draw = ImageDraw.Draw(img)
 
@@ -71,14 +70,6 @@ def _make_frame(word_data: dict, show_phonetic=False,
     bbox = f_brand.getbbox(brand)
     draw.text(((WIDTH - (bbox[2] - bbox[0])) // 2, brand_y),
               brand, font=f_brand, fill=BRAND_COLOR)
-
-    if is_endcard:
-        f_big = _load_font("bold", 82)
-        f_med = _load_font("regular", 52)
-        y = HEIGHT // 2 - 90
-        y = _draw_centered(draw, "Like & Subscribe", f_big, WORD_COLOR, y) + 30
-        _draw_centered(draw, "for daily English words!", f_med, PHONETIC_COLOR, y)
-        return img
 
     word     = word_data["word"].upper()
     phonetic = word_data.get("phonetic", "")
@@ -148,7 +139,6 @@ def create_video(word_data: dict, pron_audio: str,
         (dict(show_phonetic=True, show_definition=True),            SCENE3_DUR),
         (dict(show_phonetic=True, show_definition=True,
               show_example=True),                                   SCENE4_DUR),
-        (dict(is_endcard=True),                                     SCENE5_DUR),
     ]
 
     frame_paths = []

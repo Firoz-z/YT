@@ -6,7 +6,7 @@ from datetime import date
 from word_fetcher import fetch_word_data, download_audio
 from tts import generate_narration
 from video_builder import create_video
-from uploader import upload_video
+from uploader import upload_both
 from config import TEMP_DIR, OUTPUT_DIR
 
 
@@ -62,9 +62,10 @@ def run() -> None:
     )
     print(f"  video      : {output_path}")
 
-    # 5 — upload
-    video_id = upload_video(output_path, word_data)
-    print(f"  uploaded   : https://youtube.com/watch?v={video_id}")
+    # 5 — upload (Short + regular video)
+    ids = upload_both(output_path, word_data)
+    print(f"  short      : https://youtube.com/shorts/{ids['short_id']}")
+    print(f"  video      : https://youtube.com/watch?v={ids['video_id']}")
 
     # 6 — cleanup
     shutil.rmtree(TEMP_DIR, ignore_errors=True)

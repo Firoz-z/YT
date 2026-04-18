@@ -19,37 +19,26 @@ def _get_client():
     return build("youtube", "v3", credentials=creds)
 
 
-def upload_video(video_path: str, word_data: dict) -> str:
-    """Upload video to YouTube; return video ID."""
+def _build_description(word_data: dict) -> str:
     word    = word_data["word"]
     phonetic = word_data.get("phonetic", "")
     pos      = word_data.get("part_of_speech", "")
     defn     = word_data["definition"]
     example  = word_data.get("example", "")
 
-    title = f"How to Pronounce {word.upper()} | Meaning & Definition #shorts"
-
-    desc_lines = [
-        f"Learn how to pronounce '{word}' correctly!\n",
-        f"Word: {word.upper()}",
-    ]
+    lines = [f"Learn how to pronounce '{word}' correctly!\n",
+             f"Word: {word.upper()}"]
     if phonetic:
-        desc_lines.append(f"Phonetic: {phonetic}")
+        lines.append(f"Phonetic: {phonetic}")
     if pos:
-        desc_lines.append(f"Part of Speech: {pos}")
-    desc_lines.append(f"Definition: {defn}")
+        lines.append(f"Part of Speech: {pos}")
+    lines.append(f"Definition: {defn}")
     if example:
-        desc_lines.append(f"Example: {example}")
-    desc_lines += [
-        "",
-        "#pronunciation #english #vocabulary #learnEnglish #shorts",
-    ]
-    description = "\n".join(desc_lines)
+        lines.append(f"Example: {example}")
+    return "\n".join(lines)
 
-    tags = YT_TAGS + [word, f"how to pronounce {word}", f"{word} pronunciation"]
 
-    yt = _get_client()
-
+def _insert(yt, video_path: str, title: str, description: str, tags: list) -> str:
     request = yt.videos().insert(
         part="snippet,status",
         body={
@@ -61,15 +50,39 @@ def upload_video(video_path: str, word_data: dict) -> str:
                 "defaultLanguage": "en",
             },
             "status": {
-                "privacyStatus":          "public",
+                "privacyStatus":           "public",
                 "selfDeclaredMadeForKids": False,
             },
         },
         media_body=MediaFileUpload(video_path, mimetype="video/mp4", resumable=True),
     )
-
     response = None
     while response is None:
         _, response = request.next_chunk()
-
     return response["id"]
+
+
+def upload_both(video_path: str, word_data: dict) -> dict:
+    """Upload the same video as a Short and as a regular video.
+    Returns dict with 'short_id' and 'video_id'."""
+    word = word_data["word"]
+    base_tags = YT_TAGS + [word, f"how to pronounce {word}", f"{word} pronunciation"]
+    description = _build_description(word_data)
+
+    yt = _get_client()
+
+    short_id = _insert(
+        yt, video_path,
+        title       = f"How to Pronounce {word.upper()} | Meaning & Definition #shorts",
+        description = description + "\n\n#pronunciation #english #vocabulary #learnEnglish #shorts",
+        tags        = base_tags + ["shorts"],
+    )
+
+    video_id = _insert(
+        yt, video_path,
+        title       = f"How to Pronounce {word.upper()} | Meaning & Definition",
+        description = description + "\n\n#pronunciation #english #vocabulary #learnEnglish",
+        tags        = base_tags,
+    )
+
+    return {"short_id": short_id, "video_id": video_id}
