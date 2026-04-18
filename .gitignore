@@ -1,0 +1,11 @@
+temp/
+output/
+__pycache__/
+*.pyc
+*.pyo
+.env
+client_secret.json
+token.json
+*.mp4
+*.mp3
+*.png
