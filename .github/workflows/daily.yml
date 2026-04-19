@@ -2,18 +2,22 @@ name: Daily Word Video
 
 on:
   schedule:
-    - cron: "0 7 * * *"    # slot 0 — 7:00 AM UTC
-    - cron: "0 11 * * *"   # slot 1 — 11:00 AM UTC
-    - cron: "0 15 * * *"   # slot 2 — 3:00 PM UTC
-    - cron: "30 18 * * *"  # slot 3 — 6:30 PM UTC
-    - cron: "0 21 * * *"   # slot 4 — 9:00 PM UTC
-  workflow_dispatch:        # manual trigger from GitHub UI
+    - cron: "0 6 * * *"    # slot 0 — fires at 6 AM, uploads randomly within 6-7 AM UTC
+    - cron: "0 10 * * *"   # slot 1 — fires at 10 AM, uploads randomly within 10-11 AM UTC
+    - cron: "0 14 * * *"   # slot 2 — fires at 2 PM, uploads randomly within 2-3 PM UTC
+    - cron: "0 17 * * *"   # slot 3 — fires at 5 PM, uploads randomly within 5-6 PM UTC
+    - cron: "0 20 * * *"   # slot 4 — fires at 8 PM, uploads randomly within 8-9 PM UTC
+  workflow_dispatch:        # manual trigger (skips random sleep)
 
 jobs:
   publish:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Random delay (0–59 min) — skipped on manual runs
+        if: github.event_name == 'schedule'
+        run: sleep $((RANDOM % 3600))
+
       - name: Checkout repo
         uses: actions/checkout@v4.2.2
 
@@ -30,7 +34,7 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Run pipeline (auto-detects slot from current hour)
+      - name: Run pipeline
         env:
           YOUTUBE_CLIENT_ID:     ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
