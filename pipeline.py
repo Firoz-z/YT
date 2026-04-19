@@ -4,8 +4,9 @@ import shutil
 from datetime import date
 
 from word_fetcher import fetch_word_data, download_audio
-from tts import generate_intro, generate_narration
+from tts import generate_narration
 from video_builder import create_short, create_long_video
+from image_fetcher import fetch_word_image
 from uploader import upload_both
 from config import TEMP_DIR, OUTPUT_DIR
 
@@ -46,33 +47,35 @@ def run() -> None:
 
     pron_arg = pron_path if has_pron else ""
 
-    # 3 — intro + narration audio
-    intro_path      = os.path.join(TEMP_DIR, "intro.mp3")
+    # 3 — TTS narration
     narration_short = os.path.join(TEMP_DIR, "narration_short.mp3")
     narration_long  = os.path.join(TEMP_DIR, "narration_long.mp3")
-    generate_intro(intro_path)
     generate_narration(word_data, narration_short, slow=False)
     generate_narration(word_data, narration_long,  slow=True)
-    print("  narration  : intro + normal + slow generated")
+    print("  narration  : generated")
+
+    # 4 — fetch word image from Pexels (optional)
+    word_image = fetch_word_image(word)
+    print(f"  image      : {'ok' if word_image else 'none (set PEXELS_API_KEY to enable)'}")
 
     today = date.today().isoformat()
 
-    # 4 — build Short (9:16 vertical, ~18s with intro)
+    # 5 — build Short (9:16 vertical, ~14s)
     short_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_short.mp4")
-    create_short(word_data, intro_path, pron_arg, narration_short, short_path)
+    create_short(word_data, pron_arg, narration_short, short_path, word_image=word_image)
     print(f"  short      : {short_path}")
 
-    # 5 — build long video (16:9 horizontal, ~33s with intro, slow narration)
+    # 6 — build long video (16:9 horizontal, ~27s, slow narration)
     long_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_video.mp4")
-    create_long_video(word_data, intro_path, pron_arg, narration_long, long_path)
+    create_long_video(word_data, pron_arg, narration_long, long_path, word_image=word_image)
     print(f"  long video : {long_path}")
 
-    # 6 — upload both
+    # 7 — upload both
     ids = upload_both(short_path, long_path, word_data)
     print(f"  short      : https://youtube.com/shorts/{ids['short_id']}")
     print(f"  video      : https://youtube.com/watch?v={ids['video_id']}")
 
-    # 7 — cleanup
+    # 8 — cleanup
     shutil.rmtree(TEMP_DIR, ignore_errors=True)
 
 

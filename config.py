@@ -22,14 +22,12 @@ EXAMPLE_COLOR    = (140, 140, 165)
 BRAND_COLOR      = (70, 70, 95)
 
 # Short scene durations (seconds)
-SCENE0_DUR = 4.0   # intro
 SCENE1_DUR = 2.0
 SCENE2_DUR = 2.5
 SCENE3_DUR = 6.5
 SCENE4_DUR = 3.0
 
 # Long video scene durations (seconds)
-LONG_SCENE0_DUR =  5.0   # intro
 LONG_SCENE1_DUR =  3.0
 LONG_SCENE2_DUR =  4.0
 LONG_SCENE3_DUR = 10.0
@@ -71,4 +69,4 @@ YT_TAGS = [
     "english vocabulary", "shorts",
 ]
 YT_CATEGORY_ID = "27"   # Education
-YT_CHANNEL_NAME = "English Words Daily"
+YT_CHANNEL_NAME = "@EnglishDaily"
