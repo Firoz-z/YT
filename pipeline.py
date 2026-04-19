@@ -1,11 +1,11 @@
-"""Main pipeline — fetches today's word, builds the video, uploads it."""
+"""Main pipeline — fetches today's word, builds two videos, uploads them."""
 import os
 import shutil
 from datetime import date
 
 from word_fetcher import fetch_word_data, download_audio
 from tts import generate_narration
-from video_builder import create_video
+from video_builder import create_short, create_long_video
 from uploader import upload_both
 from config import TEMP_DIR, OUTPUT_DIR
 
@@ -37,37 +37,40 @@ def run() -> None:
     print(f"  pos        : {word_data['part_of_speech']}")
     print(f"  definition : {word_data['definition'][:80]}...")
 
-    # 2 — pronunciation audio (dictionary API)
+    # 2 — pronunciation audio
     pron_path = os.path.join(TEMP_DIR, "pronunciation.mp3")
     has_pron  = False
     if word_data["audio_url"]:
         has_pron = download_audio(word_data["audio_url"], pron_path)
         print(f"  pron audio : {'ok' if has_pron else 'unavailable'}")
 
-    # 3 — TTS narration
-    narration_path = os.path.join(TEMP_DIR, "narration.mp3")
-    generate_narration(word_data, narration_path)
-    print("  narration  : generated")
+    pron_arg = pron_path if has_pron else ""
 
-    # 4 — build video
-    output_path = os.path.join(
-        OUTPUT_DIR,
-        f"{word}_{date.today().isoformat()}.mp4",
-    )
-    create_video(
-        word_data,
-        pron_audio      = pron_path if has_pron else "",
-        narration_audio = narration_path,
-        output_path     = output_path,
-    )
-    print(f"  video      : {output_path}")
+    # 3 — TTS narration (normal speed for Short, slow for long video)
+    narration_short = os.path.join(TEMP_DIR, "narration_short.mp3")
+    narration_long  = os.path.join(TEMP_DIR, "narration_long.mp3")
+    generate_narration(word_data, narration_short, slow=False)
+    generate_narration(word_data, narration_long,  slow=True)
+    print("  narration  : generated (normal + slow)")
 
-    # 5 — upload (Short + regular video)
-    ids = upload_both(output_path, word_data)
+    today = date.today().isoformat()
+
+    # 4 — build Short (9:16 vertical, ~14s)
+    short_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_short.mp4")
+    create_short(word_data, pron_arg, narration_short, short_path)
+    print(f"  short      : {short_path}")
+
+    # 5 — build long video (16:9 horizontal, ~27s, slow narration)
+    long_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_video.mp4")
+    create_long_video(word_data, pron_arg, narration_long, long_path)
+    print(f"  long video : {long_path}")
+
+    # 6 — upload both
+    ids = upload_both(short_path, long_path, word_data)
     print(f"  short      : https://youtube.com/shorts/{ids['short_id']}")
     print(f"  video      : https://youtube.com/watch?v={ids['video_id']}")
 
-    # 6 — cleanup
+    # 7 — cleanup
     shutil.rmtree(TEMP_DIR, ignore_errors=True)
 
 

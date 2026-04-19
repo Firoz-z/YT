@@ -2,27 +2,36 @@ import os
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Video dimensions — YouTube Shorts (9:16)
-WIDTH = 1080
+# Short (9:16 vertical)
+WIDTH  = 1080
 HEIGHT = 1920
-FPS = 30
+FPS    = 30
+
+# Long video (16:9 horizontal)
+LONG_WIDTH  = 1920
+LONG_HEIGHT = 1080
 
 # Color palette (dark theme)
 BG_TOP     = (10, 10, 20)
 BG_BOTTOM  = (18, 18, 45)
 WORD_COLOR = (255, 255, 255)
-PHONETIC_COLOR  = (100, 180, 255)
-POS_COLOR       = (180, 120, 255)
+PHONETIC_COLOR   = (100, 180, 255)
+POS_COLOR        = (180, 120, 255)
 DEFINITION_COLOR = (220, 220, 220)
 EXAMPLE_COLOR    = (140, 140, 165)
 BRAND_COLOR      = (70, 70, 95)
 
-# Scene durations (seconds)
-SCENE1_DUR = 2.0   # word only
-SCENE2_DUR = 2.5   # + phonetic
-SCENE3_DUR = 6.5   # + definition
-SCENE4_DUR = 3.0   # + example
-SCENE5_DUR = 2.0   # end card
+# Short scene durations (seconds)  — total ~14s
+SCENE1_DUR = 2.0
+SCENE2_DUR = 2.5
+SCENE3_DUR = 6.5
+SCENE4_DUR = 3.0
+
+# Long video scene durations (seconds) — total ~27s
+LONG_SCENE1_DUR =  3.0
+LONG_SCENE2_DUR =  4.0
+LONG_SCENE3_DUR = 10.0
+LONG_SCENE4_DUR = 10.0
 
 # Paths
 TEMP_DIR   = os.path.join(BASE_DIR, "temp")

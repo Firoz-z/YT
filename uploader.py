@@ -62,17 +62,17 @@ def _insert(yt, video_path: str, title: str, description: str, tags: list) -> st
     return response["id"]
 
 
-def upload_both(video_path: str, word_data: dict) -> dict:
-    """Upload the same video as a Short and as a regular video.
+def upload_both(short_path: str, video_path: str, word_data: dict) -> dict:
+    """Upload the Short and the long video separately.
     Returns dict with 'short_id' and 'video_id'."""
-    word = word_data["word"]
+    word      = word_data["word"]
     base_tags = YT_TAGS + [word, f"how to pronounce {word}", f"{word} pronunciation"]
     description = _build_description(word_data)
 
     yt = _get_client()
 
     short_id = _insert(
-        yt, video_path,
+        yt, short_path,
         title       = f"How to Pronounce {word.upper()} | Meaning & Definition #shorts",
         description = description + "\n\n#pronunciation #english #vocabulary #learnEnglish #shorts",
         tags        = base_tags + ["shorts"],
