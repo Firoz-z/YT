@@ -8,7 +8,7 @@ from word_fetcher import fetch_word_data, download_audio
 from tts import generate_narration
 from video_builder import create_short, create_long_video
 from image_fetcher import fetch_word_image
-from uploader import upload_both
+from uploader import upload_short_only
 from config import TEMP_DIR, OUTPUT_DIR
 
 VIDEOS_PER_DAY = 5
@@ -62,16 +62,12 @@ def run(slot: int = 0) -> None:
 
     today = date.today().isoformat()
 
-    # 5 — build & upload
+    # 5 — build Short only (long video disabled until quota increase approved)
     short_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_s{slot}_short.mp4")
-    long_path  = os.path.join(OUTPUT_DIR, f"{word}_{today}_s{slot}_video.mp4")
-
     create_short(word_data, pron_arg, narration_short, short_path, word_image=word_image)
-    create_long_video(word_data, pron_arg, narration_long, long_path, word_image=word_image)
 
-    ids = upload_both(short_path, long_path, word_data)
-    print(f"  short  → https://youtube.com/shorts/{ids['short_id']}")
-    print(f"  video  → https://youtube.com/watch?v={ids['video_id']}")
+    short_id = upload_short_only(short_path, word_data)
+    print(f"  short  → https://youtube.com/shorts/{short_id}")
 
     # cleanup slot temp files
     for f in [pron_path, narration_short, narration_long]:
