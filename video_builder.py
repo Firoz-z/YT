@@ -112,30 +112,84 @@ def _make_frame(word_data: dict, w: int, h: int,
     return img
 
 
+# ---------- intro frame ----------
+
+def _make_intro_frame(w: int, h: int) -> Image.Image:
+    img  = _make_bg(w, h)
+    draw = ImageDraw.Draw(img)
+    scale = w / 1080
+
+    f_label  = _load_font("bold",    int(52  * scale))
+    f_main   = _load_font("bold",    int(100 * scale))
+    f_sub    = _load_font("regular", int(44  * scale))
+    f_brand  = _load_font("regular", int(34  * scale))
+
+    cx = w // 2
+
+    # Brand
+    bbox = f_brand.getbbox(YT_CHANNEL_NAME)
+    draw.text(((w - (bbox[2] - bbox[0])) // 2, h - int(110 * (h / 1920))),
+              YT_CHANNEL_NAME, font=f_brand, fill=BRAND_COLOR)
+
+    # Centered content
+    y = h // 2 - int(180 * scale)
+
+    label = "GET READY!"
+    bbox  = f_label.getbbox(label)
+    draw.text(((w - (bbox[2] - bbox[0])) // 2, y),
+              label, font=f_label, fill=PHONETIC_COLOR)
+    y += bbox[3] - bbox[1] + int(30 * scale)
+
+    main  = "TODAY'S NEW WORD"
+    bbox  = f_main.getbbox(main)
+    draw.text(((w - (bbox[2] - bbox[0])) // 2, y),
+              main, font=f_main, fill=WORD_COLOR)
+    y += bbox[3] - bbox[1] + int(30 * scale)
+
+    # divider
+    draw.line([(w // 4, y + 8), (3 * w // 4, y + 8)], fill=(55, 55, 75), width=2)
+    y += int(36 * scale)
+
+    sub = "will build your vocabulary!"
+    bbox = f_sub.getbbox(sub)
+    draw.text(((w - (bbox[2] - bbox[0])) // 2, y),
+              sub, font=f_sub, fill=DEFINITION_COLOR)
+
+    return img
+
+
 # ---------- audio ----------
 
-def _combine_audio(pron: str, narration: str, out: str) -> None:
-    if os.path.exists(pron):
-        cmd = [
-            "ffmpeg", "-y",
-            "-i", pron, "-i", narration,
-            "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1[out]",
-            "-map", "[out]", out,
-        ]
-    else:
-        cmd = ["ffmpeg", "-y", "-i", narration, "-c", "copy", out]
-    subprocess.run(cmd, check=True, capture_output=True)
+def _concat_audio(files: list[str], out: str) -> None:
+    """Concatenate any number of audio files, skipping missing ones."""
+    existing = [f for f in files if f and os.path.exists(f)]
+    if not existing:
+        return
+    if len(existing) == 1:
+        subprocess.run(["ffmpeg", "-y", "-i", existing[0], "-c", "copy", out],
+                       check=True, capture_output=True)
+        return
+    inputs  = []
+    for f in existing:
+        inputs += ["-i", f]
+    n       = len(existing)
+    fc      = "".join(f"[{i}:a]" for i in range(n)) + f"concat=n={n}:v=0:a=1[out]"
+    subprocess.run(["ffmpeg", "-y"] + inputs +
+                   ["-filter_complex", fc, "-map", "[out]", out],
+                   check=True, capture_output=True)
 
 
 def _render(scenes: list, w: int, h: int, audio: str, output: str,
             prefix: str) -> None:
-    """Render a list of (kwargs, duration) scenes to output_path."""
     frame_paths = []
     for i, (kwargs, _) in enumerate(scenes):
-        frame = _make_frame(word_data=kwargs["word_data"], w=w, h=h,
-                            show_phonetic=kwargs.get("show_phonetic", False),
-                            show_definition=kwargs.get("show_definition", False),
-                            show_example=kwargs.get("show_example", False))
+        if kwargs.get("intro"):
+            frame = _make_intro_frame(w, h)
+        else:
+            frame = _make_frame(word_data=kwargs["word_data"], w=w, h=h,
+                                show_phonetic=kwargs.get("show_phonetic", False),
+                                show_definition=kwargs.get("show_definition", False),
+                                show_example=kwargs.get("show_example", False))
         path = os.path.join(TEMP_DIR, f"{prefix}_scene_{i}.png")
         frame.save(path)
         frame_paths.append(path)
@@ -162,37 +216,39 @@ def _render(scenes: list, w: int, h: int, audio: str, output: str,
 
 # ---------- public API ----------
 
-def create_short(word_data: dict, pron_audio: str,
+def create_short(word_data: dict, intro_audio: str, pron_audio: str,
                  narration_audio: str, output_path: str) -> None:
-    """9:16 vertical Short (~14s, normal speed)."""
+    """9:16 vertical Short with intro (~18s, normal speed)."""
     os.makedirs(TEMP_DIR, exist_ok=True)
     combined = os.path.join(TEMP_DIR, "short_audio.mp3")
-    _combine_audio(pron_audio, narration_audio, combined)
+    _concat_audio([intro_audio, pron_audio, narration_audio], combined)
 
     d = word_data
     scenes = [
-        ({"word_data": d},                                                         SCENE1_DUR),
-        ({"word_data": d, "show_phonetic": True},                                  SCENE2_DUR),
-        ({"word_data": d, "show_phonetic": True, "show_definition": True},         SCENE3_DUR),
+        ({"intro": True},                                                              SCENE0_DUR),
+        ({"word_data": d},                                                             SCENE1_DUR),
+        ({"word_data": d, "show_phonetic": True},                                      SCENE2_DUR),
+        ({"word_data": d, "show_phonetic": True, "show_definition": True},             SCENE3_DUR),
         ({"word_data": d, "show_phonetic": True, "show_definition": True,
-          "show_example": True},                                                   SCENE4_DUR),
+          "show_example": True},                                                       SCENE4_DUR),
     ]
     _render(scenes, WIDTH, HEIGHT, combined, output_path, "short")
 
 
-def create_long_video(word_data: dict, pron_audio: str,
+def create_long_video(word_data: dict, intro_audio: str, pron_audio: str,
                       narration_audio: str, output_path: str) -> None:
-    """16:9 horizontal video (~27s, slow narration)."""
+    """16:9 horizontal video with intro (~33s, slow narration)."""
     os.makedirs(TEMP_DIR, exist_ok=True)
     combined = os.path.join(TEMP_DIR, "long_audio.mp3")
-    _combine_audio(pron_audio, narration_audio, combined)
+    _concat_audio([intro_audio, pron_audio, narration_audio], combined)
 
     d = word_data
     scenes = [
-        ({"word_data": d},                                                              LONG_SCENE1_DUR),
-        ({"word_data": d, "show_phonetic": True},                                      LONG_SCENE2_DUR),
-        ({"word_data": d, "show_phonetic": True, "show_definition": True},             LONG_SCENE3_DUR),
+        ({"intro": True},                                                                  LONG_SCENE0_DUR),
+        ({"word_data": d},                                                                 LONG_SCENE1_DUR),
+        ({"word_data": d, "show_phonetic": True},                                          LONG_SCENE2_DUR),
+        ({"word_data": d, "show_phonetic": True, "show_definition": True},                 LONG_SCENE3_DUR),
         ({"word_data": d, "show_phonetic": True, "show_definition": True,
-          "show_example": True},                                                       LONG_SCENE4_DUR),
+          "show_example": True},                                                           LONG_SCENE4_DUR),
     ]
     _render(scenes, LONG_WIDTH, LONG_HEIGHT, combined, output_path, "long")

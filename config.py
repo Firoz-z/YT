@@ -21,13 +21,15 @@ DEFINITION_COLOR = (220, 220, 220)
 EXAMPLE_COLOR    = (140, 140, 165)
 BRAND_COLOR      = (70, 70, 95)
 
-# Short scene durations (seconds)  — total ~14s
+# Short scene durations (seconds)
+SCENE0_DUR = 4.0   # intro
 SCENE1_DUR = 2.0
 SCENE2_DUR = 2.5
 SCENE3_DUR = 6.5
 SCENE4_DUR = 3.0
 
-# Long video scene durations (seconds) — total ~27s
+# Long video scene durations (seconds)
+LONG_SCENE0_DUR =  5.0   # intro
 LONG_SCENE1_DUR =  3.0
 LONG_SCENE2_DUR =  4.0
 LONG_SCENE3_DUR = 10.0
