@@ -2,8 +2,12 @@ name: Daily Word Video
 
 on:
   schedule:
-    - cron: "0 10 * * *"   # 10:00 AM UTC every day
-  workflow_dispatch:        # allow manual trigger from GitHub UI
+    - cron: "0 7 * * *"    # slot 0 — 7:00 AM UTC
+    - cron: "0 11 * * *"   # slot 1 — 11:00 AM UTC
+    - cron: "0 15 * * *"   # slot 2 — 3:00 PM UTC
+    - cron: "30 18 * * *"  # slot 3 — 6:30 PM UTC
+    - cron: "0 21 * * *"   # slot 4 — 9:00 PM UTC
+  workflow_dispatch:        # manual trigger from GitHub UI
 
 jobs:
   publish:
@@ -26,15 +30,10 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Run pipeline (5 words × 2 videos each)
+      - name: Run pipeline (auto-detects slot from current hour)
         env:
           YOUTUBE_CLIENT_ID:     ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           PEXELS_API_KEY:        ${{ secrets.PEXELS_API_KEY }}
-        run: |
-          python pipeline.py 0
-          python pipeline.py 1
-          python pipeline.py 2
-          python pipeline.py 3
-          python pipeline.py 4
+        run: python pipeline.py

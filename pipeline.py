@@ -2,7 +2,7 @@
 import os
 import sys
 import shutil
-from datetime import date
+from datetime import date, datetime, timezone
 
 from word_fetcher import fetch_word_data, download_audio
 from tts import generate_narration
@@ -75,6 +75,16 @@ def run(slot: int = 0) -> None:
             os.remove(f)
 
 
+def _slot_from_hour() -> int:
+    """Map current UTC hour to a slot (0-4) matching the cron schedule."""
+    hour = datetime.now(timezone.utc).hour
+    if hour < 9:    return 0   # 7:00 AM trigger
+    elif hour < 13: return 1   # 11:00 AM trigger
+    elif hour < 17: return 2   # 3:00 PM trigger
+    elif hour < 20: return 3   # 6:30 PM trigger
+    else:           return 4   # 9:00 PM trigger
+
+
 if __name__ == "__main__":
-    slot = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+    slot = int(sys.argv[1]) if len(sys.argv) > 1 else _slot_from_hour()
     run(slot)
