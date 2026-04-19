@@ -69,4 +69,4 @@ YT_TAGS = [
     "english vocabulary", "shorts",
 ]
 YT_CATEGORY_ID = "27"   # Education
-YT_CHANNEL_NAME = "@EnglishDaily"
+YT_CHANNEL_NAME = "@EverydayEnglish"

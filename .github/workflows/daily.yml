@@ -26,10 +26,15 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Run pipeline
+      - name: Run pipeline (5 words × 2 videos each)
         env:
           YOUTUBE_CLIENT_ID:     ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           PEXELS_API_KEY:        ${{ secrets.PEXELS_API_KEY }}
-        run: python pipeline.py
+        run: |
+          python pipeline.py 0
+          python pipeline.py 1
+          python pipeline.py 2
+          python pipeline.py 3
+          python pipeline.py 4
