@@ -15,11 +15,11 @@ LONG_HEIGHT = 1080
 BG_TOP     = (10, 10, 20)
 BG_BOTTOM  = (18, 18, 45)
 WORD_COLOR = (255, 255, 255)
-PHONETIC_COLOR   = (100, 180, 255)
-POS_COLOR        = (180, 120, 255)
+PHONETIC_COLOR   = (255, 140, 50)   # orange
+POS_COLOR        = (255, 200, 80)   # gold
 DEFINITION_COLOR = (220, 220, 220)
-EXAMPLE_COLOR    = (140, 140, 165)
-BRAND_COLOR      = (70, 70, 95)
+EXAMPLE_COLOR    = (180, 160, 140)
+BRAND_COLOR      = (150, 90, 40)
 
 # Short scene durations (seconds)
 SCENE1_DUR = 2.0
