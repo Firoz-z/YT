@@ -259,6 +259,40 @@ def _concat_audio(files: list, out: str) -> None:
                    check=True, capture_output=True)
 
 
+def _render_one_scene(img: Image.Image, audio: str, duration: float,
+                      out: str, w: int, h: int) -> None:
+    """Encode one static frame + its audio into a self-contained MP4 clip."""
+    png = out + ".png"
+    img.save(png)
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-loop", "1", "-i", png,
+        "-i", audio,
+        "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "1",
+        "-vf", f"scale={w}:{h},fps={FPS}",
+        "-t", str(duration),
+        out,
+    ], check=True, capture_output=True)
+    os.remove(png)
+
+
+def _concat_clips(clips: list, output: str) -> None:
+    """Concatenate pre-encoded scene clips via stream copy."""
+    lst = output + ".list.txt"
+    with open(lst, "w") as f:
+        for p in clips:
+            f.write(f"file '{os.path.abspath(p)}'\n")
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-f", "concat", "-safe", "0", "-i", lst,
+        "-c", "copy", "-movflags", "+faststart",
+        output,
+    ], check=True, capture_output=True)
+    os.remove(lst)
+
+
 def _render_scenes(scenes: list, audio: str, w: int, h: int,
                    output: str, prefix: str) -> None:
     frame_paths = []
@@ -338,32 +372,31 @@ def create_short(word_data: dict, pron_audio: str,
         "tts":   f"{word}.",
     })
 
-    # Generate per-scene audio
-    scene_audio = []
+    # Render each scene as its own clip (frame + audio married together),
+    # then concatenate — avoids MP3 encoder-delay drift across scenes.
+    clip_paths = []
     for i, spec in enumerate(specs):
         pre = spec.get("audio")
         if pre and os.path.exists(pre):
-            scene_audio.append(pre)
+            apath, owned = pre, False
         else:
-            path = os.path.join(TEMP_DIR, f"short_a_{i}.mp3")
-            _tts_with_retry(spec["tts"], path)
-            scene_audio.append(path)
+            apath = os.path.join(TEMP_DIR, f"short_a_{i}.mp3")
+            _tts_with_retry(spec["tts"], apath)
+            owned = True
 
-    # Scene duration = actual audio length + padding
-    scenes = []
-    for spec, apath in zip(specs, scene_audio):
-        dur = get_audio_duration(apath) + AUDIO_PADDING
-        scenes.append((spec["frame"], dur))
+        dur  = get_audio_duration(apath) + AUDIO_PADDING
+        clip = os.path.join(TEMP_DIR, f"short_clip_{i}.mp4")
+        _render_one_scene(spec["frame"], apath, dur, clip, WIDTH, HEIGHT)
+        clip_paths.append(clip)
 
-    combined = os.path.join(TEMP_DIR, "short_audio.mp3")
-    _concat_audio(scene_audio, combined)
-    _render_scenes(scenes, combined, WIDTH, HEIGHT, output_path, "short")
+        if owned and os.path.exists(apath):
+            os.remove(apath)
 
-    for p in scene_audio:
-        if p != pron_audio and os.path.exists(p):
+    _concat_clips(clip_paths, output_path)
+
+    for p in clip_paths:
+        if os.path.exists(p):
             os.remove(p)
-    if os.path.exists(combined):
-        os.remove(combined)
 
 
 def create_long_video(word_data: dict, pron_audio: str,

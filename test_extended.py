@@ -449,64 +449,39 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     return specs
 
 
-# ── audio concat ───────────────────────────────────────────────────────────
-
-def _concat_audio(files: list, out: str) -> None:
-    existing = [f for f in files if f and os.path.exists(f)]
-    if not existing:
-        return
-    if len(existing) == 1:
-        subprocess.run(["ffmpeg", "-y", "-i", existing[0],
-                        "-ar", "44100", "-ac", "1", out],
-                       check=True, capture_output=True)
-        return
-    inputs = []
-    for f in existing:
-        inputs += ["-i", f]
-    n  = len(existing)
-    # aformat normalises each stream to same rate/layout before concat
-    aformat = "".join(
-        f"[{i}:a]aformat=sample_rates=44100:channel_layouts=mono[a{i}];"
-        for i in range(n)
-    )
-    concat_in = "".join(f"[a{i}]" for i in range(n))
-    fc = aformat + concat_in + f"concat=n={n}:v=0:a=1[out]"
-    subprocess.run(["ffmpeg", "-y"] + inputs +
-                   ["-filter_complex", fc, "-map", "[out]", out],
-                   check=True, capture_output=True)
-
-
 # ── render ─────────────────────────────────────────────────────────────────
 
-def _render(scenes: list, audio: str, output: str) -> None:
-    frame_paths = []
-    for i, (img, _) in enumerate(scenes):
-        path = os.path.join(TEMP_DIR, f"{PREFIX}_scene_{i}.png")
-        img.save(path)
-        frame_paths.append(path)
-
-    concat = os.path.join(TEMP_DIR, f"{PREFIX}_concat.txt")
-    with open(concat, "w") as f:
-        for path, (_, dur) in zip(frame_paths, scenes):
-            f.write(f"file '{path}'\n")
-            f.write(f"duration {dur}\n")
-        f.write(f"file '{frame_paths[-1]}'\n")
-
+def _render_one_scene(img: Image.Image, audio: str, duration: float, out: str) -> None:
+    """Encode one static frame + its audio into a self-contained MP4 clip."""
+    png = out + ".png"
+    img.save(png)
     subprocess.run([
         "ffmpeg", "-y",
-        "-f", "concat", "-safe", "0", "-i", concat,
+        "-loop", "1", "-i", png,
         "-i", audio,
-        "-vf", f"scale={WIDTH}:{HEIGHT},fps={FPS}",
         "-c:v", "libx264", "-preset", "fast", "-crf", "23",
         "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "192k",
-        "-shortest", "-movflags", "+faststart",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "1",
+        "-vf", f"scale={WIDTH}:{HEIGHT},fps={FPS}",
+        "-t", str(duration),
+        out,
+    ], check=True, capture_output=True)
+    os.remove(png)
+
+
+def _concat_clips(clips: list, output: str) -> None:
+    """Concatenate pre-encoded scene clips via stream copy."""
+    lst = output + ".list.txt"
+    with open(lst, "w") as f:
+        for p in clips:
+            f.write(f"file '{os.path.abspath(p)}'\n")
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-f", "concat", "-safe", "0", "-i", lst,
+        "-c", "copy", "-movflags", "+faststart",
         output,
     ], check=True, capture_output=True)
-
-    for path in frame_paths:
-        os.remove(path)
-    os.remove(concat)
+    os.remove(lst)
 
 
 # ── main ───────────────────────────────────────────────────────────────────
@@ -547,50 +522,48 @@ def main():
     # build scene specs (frames + tts text per scene)
     specs = build_scene_specs(wd, pron_path, has_pron, images)
 
-    # generate per-scene TTS and measure durations
-    print(f"  generating audio for {len(specs)} scenes...")
-    scene_audio_paths = []
+    # Render each scene as its own clip (frame + audio married together),
+    # then concatenate — avoids MP3 encoder-delay drift across scenes.
+    print(f"  rendering {len(specs)} scenes...")
+    clip_paths = []
+    total = 0.0
     for i, spec in enumerate(specs):
         if "audio_path" in spec:
-            # pre-supplied audio (e.g. pronunciation from API)
-            scene_audio_paths.append(spec["audio_path"])
+            apath, owned = spec["audio_path"], False
         else:
-            path = os.path.join(TEMP_DIR, f"{PREFIX}_audio_{i}.mp3")
+            apath = os.path.join(TEMP_DIR, f"{PREFIX}_audio_{i}.mp3")
             for attempt in range(4):
                 try:
-                    generate_speech(spec["tts"], path, rate="-15%")
+                    generate_speech(spec["tts"], apath, rate="-15%")
                     break
                 except Exception as e:
                     print(f"    TTS attempt {attempt+1} failed: {e}")
                     if attempt == 3:
                         raise
                     import time; time.sleep(3 * (attempt + 1))
-            scene_audio_paths.append(path)
+            owned = True
 
-    # measure each clip duration → set scene duration = audio duration + padding
-    scenes = []
-    for spec, audio_path in zip(specs, scene_audio_paths):
-        dur = get_audio_duration(audio_path) + PADDING
-        scenes.append((spec["frame"], dur))
+        dur    = get_audio_duration(apath) + PADDING
+        total += dur
+        clip   = os.path.join(TEMP_DIR, f"{PREFIX}_clip_{i}.mp4")
+        _render_one_scene(spec["frame"], apath, dur, clip)
+        clip_paths.append(clip)
 
-    # concatenate all scene audio into one track
-    combined = os.path.join(TEMP_DIR, f"{PREFIX}_combined.mp3")
-    _concat_audio(scene_audio_paths, combined)
+        if owned and os.path.exists(apath):
+            os.remove(apath)
 
-    total = sum(d for _, d in scenes)
-    print(f"\n  scenes     : {len(scenes)}")
+    print(f"\n  scenes     : {len(clip_paths)}")
     print(f"  duration   : ~{total:.0f}s")
     print("\nRendering video...")
 
-    _render(scenes, combined, OUTPUT_FILE)
+    _concat_clips(clip_paths, OUTPUT_FILE)
 
     # cleanup
-    for path in scene_audio_paths:
-        if path != pron_path and os.path.exists(path):
-            os.remove(path)
-    for f in [pron_path, combined]:
-        if os.path.exists(f):
-            os.remove(f)
+    for p in clip_paths:
+        if os.path.exists(p):
+            os.remove(p)
+    if os.path.exists(pron_path):
+        os.remove(pron_path)
 
     print(f"\nDone! Preview saved to:\n  {OUTPUT_FILE}\n")
     print("Watch it, then let me know if you want to push this to production.\n")
