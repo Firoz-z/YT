@@ -185,48 +185,18 @@ def frame_word(wd: dict) -> Image.Image:
     _brand(draw)
 
     f_hook = _font("regular", 52)
-    f_word = _font("bold",    150)
-    word   = wd["word"].upper()
+    f_word = _font("bold",    130)
 
-    # vertical centering
     h_top  = f_hook.getbbox("Do you know what")[3]
-    h_word = f_word.getbbox(word)[3]
+    h_word = f_word.getbbox(wd["word"].upper())[3]
     h_bot  = f_hook.getbbox("means?")[3]
-    gap    = 36
+    gap    = 24
     total  = h_top + gap + h_word + gap + h_bot
     y      = (HEIGHT - total) // 2
 
-    # "Do you know what" + flanking accent lines
-    bb   = f_hook.getbbox("Do you know what")
-    tw   = bb[2] - bb[0]
-    th   = bb[3] - bb[1]
-    x    = (WIDTH - tw) // 2
-    mid  = y + th // 2
-    draw.line([(x - 60, mid), (x - 14, mid)], fill=ORANGE, width=2)
-    draw.line([(x + tw + 14, mid), (x + tw + 60, mid)], fill=ORANGE, width=2)
-    draw.text((x, y), "Do you know what", font=f_hook, fill=CREAM)
-    y += th + gap
-
-    # word — orange glow shadow then bright white on top
-    wb   = f_word.getbbox(word)
-    tw_w = wb[2] - wb[0]
-    th_w = wb[3] - wb[1]
-    wx   = (WIDTH - tw_w) // 2
-    for dx, dy in [(-4,4),(4,4),(-4,-4),(4,-4),(0,5),(0,-5),(-5,0),(5,0)]:
-        draw.text((wx + dx, y + dy), word, font=f_word, fill=(160, 60, 0))
-    draw.text((wx, y), word, font=f_word, fill=ORANGE)
-    y += th_w + gap
-
-    # "means?" + flanking accent lines
-    bb2  = f_hook.getbbox("means?")
-    tw2  = bb2[2] - bb2[0]
-    th2  = bb2[3] - bb2[1]
-    x2   = (WIDTH - tw2) // 2
-    mid2 = y + th2 // 2
-    draw.line([(x2 - 60, mid2), (x2 - 14, mid2)], fill=ORANGE, width=2)
-    draw.line([(x2 + tw2 + 14, mid2), (x2 + tw2 + 60, mid2)], fill=ORANGE, width=2)
-    draw.text((x2, y), "means?", font=f_hook, fill=CREAM)
-
+    y = _centered(draw, "Do you know what", f_hook, CREAM, y) + gap
+    y = _centered(draw, wd["word"].upper(),  f_word, WHITE, y) + gap
+    _centered(draw, "means?",                f_hook, CREAM, y)
     return img
 
 
@@ -582,7 +552,15 @@ def main():
             scene_audio_paths.append(spec["audio_path"])
         else:
             path = os.path.join(TEMP_DIR, f"{PREFIX}_audio_{i}.mp3")
-            generate_speech(spec["tts"], path, rate="-15%")
+            for attempt in range(4):
+                try:
+                    generate_speech(spec["tts"], path, rate="-15%")
+                    break
+                except Exception as e:
+                    print(f"    TTS attempt {attempt+1} failed: {e}")
+                    if attempt == 3:
+                        raise
+                    import time; time.sleep(3 * (attempt + 1))
             scene_audio_paths.append(path)
 
     # measure each clip duration → set scene duration = audio duration + padding
