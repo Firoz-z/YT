@@ -117,70 +117,41 @@ def get_audio_duration(path: str) -> float:
 
 # ── image fetcher ──────────────────────────────────────────────────────────
 
-def _build_prompt(wd: dict, angle: str = "concept") -> str:
-    word = wd["word"]
+STOP_WORDS = {
+    "a","an","the","of","in","to","is","are","was","that","which",
+    "or","and","for","with","by","as","at","on","it","its","be",
+    "this","from","used","one","also","not","but","have","has",
+    "something","someone","especially","usually","often","very",
+}
+
+def _def_keywords(wd: dict) -> str:
+    """Extract key nouns/adjectives from definition for Pexels search."""
     defn = wd.get("definition", "")
     syns = wd.get("synonyms", [])
-    pos  = wd.get("part_of_speech", "")
-
-    # Pull key words from definition
-    stop = {"a","an","the","of","in","to","is","are","that","which","or","and","for","with"}
-    defn_keywords = [w.strip(".,;") for w in defn.split()[:12] if w.lower() not in stop]
-
-    if angle == "concept":
-        prompt = f"{word}, {' '.join(defn_keywords[:6])}, conceptual photography, cinematic, dramatic lighting, 4k"
-    elif angle == "emotion":
-        syn_str = ", ".join(syns[:3]) if syns else word
-        prompt = f"{syn_str}, emotional atmosphere, moody, cinematic portrait, dramatic, 4k"
-    elif angle == "scene":
-        prompt = f"a scene showing {' '.join(defn_keywords[:8])}, storytelling photography, vivid, 4k"
-    elif angle == "memory":
-        prompt = f"{word} meaning {' '.join(defn_keywords[:5])}, symbolic, artistic, clear sharp photo, 4k"
-    else:
-        prompt = f"{word}, {defn[:80]}, photorealistic, 4k"
-
-    return prompt
+    words = [w.strip(".,;()") for w in defn.split()
+             if w.strip(".,;()").lower() not in STOP_WORDS and len(w) > 2]
+    keywords = words[:4]
+    # sprinkle a synonym if available — often a more concrete search term
+    if syns:
+        keywords.append(syns[0])
+    return " ".join(keywords)
 
 
-def _pollinations_image(prompt: str, seed: int = 42) -> Image.Image | None:
-    """Fetch one AI-generated image from Pollinations.ai."""
-    for attempt in range(3):
-        try:
-            url = (
-                "https://image.pollinations.ai/prompt/"
-                + requests.utils.quote(prompt)
-                + f"?width=1080&height=1920&nologo=true&seed={seed}"
-            )
-            resp = requests.get(url, timeout=120)
-            if resp.status_code == 200:
-                return Image.open(BytesIO(resp.content)).convert("RGB")
-        except Exception as e:
-            print(f"    attempt {attempt+1} failed: {e}")
-    return None
-
-
-def generate_word_images(wd: dict) -> list:
-    """Generate 5 AI images via Pollinations.ai — one per image-scene."""
-    angles = ["concept", "emotion", "scene", "emotion", "memory"]
-    images = []
-    for i, angle in enumerate(angles):
-        prompt = _build_prompt(wd, angle)
-        print(f"    [{i+1}/5] {prompt[:70]}...")
-        img = _pollinations_image(prompt, seed=i * 17)
-        images.append(img)
-    return images
-
-
-def fetch_word_images(word: str, count: int = 5) -> list:
-    """Pexels fallback (used only if PEXELS_API_KEY is set)."""
+def fetch_word_images(wd: dict, count: int = 5) -> list:
+    """Search Pexels using definition keywords — more relevant than the word itself."""
     api_key = os.environ.get("PEXELS_API_KEY", "")
     if not api_key:
+        print("  [pexels] PEXELS_API_KEY not set — no images")
         return []
+
+    query = _def_keywords(wd)
+    print(f"  pexels query: \"{query}\"")
+
     try:
         resp = requests.get(
             "https://api.pexels.com/v1/search",
             headers={"Authorization": api_key},
-            params={"query": word, "per_page": count, "orientation": "portrait"},
+            params={"query": query, "per_page": count, "orientation": "portrait"},
             timeout=10,
         )
         if resp.status_code != 200:
@@ -581,13 +552,8 @@ def main():
 
     # background images — Pollinations.ai (AI-generated, always relevant)
     # falls back to Pexels if Pollinations fails
-    print("  generating 5 AI images via Pollinations.ai (takes 2-5 min, please wait)...")
-    images = generate_word_images(wd)
-    if not any(images):
-        print("  Pollinations failed, falling back to Pexels...")
-        images = fetch_word_images(TEST_WORD, count=5)
-    ok = sum(1 for img in images if img is not None)
-    print(f"  images     : {ok}/5 generated")
+    images = fetch_word_images(wd, count=5)
+    print(f"  images     : {len(images)} fetched")
 
     # build scene specs (frames + tts text per scene)
     specs = build_scene_specs(wd, pron_path, has_pron, images)
