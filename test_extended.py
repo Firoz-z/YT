@@ -12,12 +12,12 @@ import os
 import sys
 import textwrap
 import subprocess
+from io import BytesIO
 
 import requests
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 from word_fetcher import download_audio
-from image_fetcher import fetch_word_image
 from tts import generate_speech
 from config import (
     TEMP_DIR, OUTPUT_DIR, WIDTH, HEIGHT, FPS,
@@ -32,11 +32,11 @@ PREFIX      = "ext"
 # ── scene durations (seconds) ──────────────────────────────────────────────
 DUR_WORD  = 2.0   # scene 1 : word only
 DUR_PHON  = 3.0   # scene 2 : word + phonetic
-DUR_DEF   = 8.0   # scene 3 : definition
-DUR_EX1   = 8.0   # scene 4 : first example
-DUR_EX2   = 8.0   # scene 5 : second example  (skipped if none)
-DUR_SYN   = 7.0   # scene 6 : synonyms        (skipped if none)
-DUR_TIP   = 8.0   # scene 7 : memory tip
+DUR_DEF   = 8.0   # scene 3 : definition        — blurred image
+DUR_EX1   = 8.0   # scene 4 : first example     — blurred image (different)
+DUR_EX2   = 8.0   # scene 5 : second example    — blurred image (different)
+DUR_SYN   = 7.0   # scene 6 : synonyms          — blurred image (different)
+DUR_TIP   = 8.0   # scene 7 : memory tip        — CLEAR image
 DUR_RECAP = 5.0   # scene 8 : word + phonetic recap
 
 # ── colors ─────────────────────────────────────────────────────────────────
@@ -60,13 +60,19 @@ def _font(style: str, size: int) -> ImageFont.FreeTypeFont:
     return ImageFont.load_default()
 
 
-def _bg(img_src=None) -> Image.Image:
+def _bg(img_src=None, blur: bool = True) -> Image.Image:
     w, h = WIDTH, HEIGHT
     if img_src:
         img = img_src.resize((w, h), Image.LANCZOS)
-        img = img.filter(ImageFilter.GaussianBlur(radius=22))
-        overlay = Image.new("RGB", (w, h), (5, 5, 18))
-        return Image.blend(img, overlay, alpha=0.62)
+        if blur:
+            img = img.filter(ImageFilter.GaussianBlur(radius=22))
+            overlay = Image.new("RGB", (w, h), (5, 5, 18))
+            return Image.blend(img, overlay, alpha=0.62)
+        else:
+            # Clear image — light dark overlay so text stays readable
+            overlay = Image.new("RGB", (w, h), (0, 0, 0))
+            return Image.blend(img, overlay, alpha=0.30)
+    # Fallback: dark gradient
     img  = Image.new("RGB", (w, h))
     draw = ImageDraw.Draw(img)
     for y in range(h):
@@ -110,6 +116,44 @@ def _divider(draw, y) -> int:
     return y + 28
 
 
+# ── image fetcher (multiple images) ───────────────────────────────────────
+
+def fetch_word_images(word: str, count: int = 5) -> list:
+    """Fetch up to `count` distinct images from Pexels for the word."""
+    api_key = os.environ.get("PEXELS_API_KEY", "")
+    if not api_key:
+        return []
+    try:
+        resp = requests.get(
+            "https://api.pexels.com/v1/search",
+            headers={"Authorization": api_key},
+            params={"query": word, "per_page": count, "orientation": "portrait"},
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return []
+        photos = resp.json().get("photos", [])
+        images = []
+        for photo in photos:
+            url = (photo.get("src", {}).get("large2x")
+                   or photo.get("src", {}).get("large")
+                   or photo.get("src", {}).get("medium"))
+            if not url:
+                continue
+            img_resp = requests.get(url, timeout=15)
+            if img_resp.status_code == 200:
+                images.append(Image.open(BytesIO(img_resp.content)).convert("RGB"))
+        return images
+    except Exception as e:
+        print(f"  [images] error: {e}")
+        return []
+
+
+def _img(images: list, index: int):
+    """Return image at index, or None if not available."""
+    return images[index] if index < len(images) else (images[-1] if images else None)
+
+
 # ── scene frame builders ───────────────────────────────────────────────────
 
 def frame_word(wd: dict) -> Image.Image:
@@ -132,7 +176,7 @@ def frame_phonetic(wd: dict) -> Image.Image:
 
 
 def frame_definition(wd: dict, bg_image=None) -> Image.Image:
-    img  = _bg(bg_image)
+    img  = _bg(bg_image, blur=True)
     draw = ImageDraw.Draw(img)
     _brand(draw)
     y = int(HEIGHT * 0.13)
@@ -148,7 +192,7 @@ def frame_definition(wd: dict, bg_image=None) -> Image.Image:
 
 
 def frame_example(wd: dict, example: str, label: str, bg_image=None) -> Image.Image:
-    img  = _bg(bg_image)
+    img  = _bg(bg_image, blur=True)
     draw = ImageDraw.Draw(img)
     _brand(draw)
     y = int(HEIGHT * 0.12)
@@ -159,8 +203,8 @@ def frame_example(wd: dict, example: str, label: str, bg_image=None) -> Image.Im
     return img
 
 
-def frame_synonyms(wd: dict, synonyms: list) -> Image.Image:
-    img  = _bg()
+def frame_synonyms(wd: dict, synonyms: list, bg_image=None) -> Image.Image:
+    img  = _bg(bg_image, blur=True)
     draw = ImageDraw.Draw(img)
     _brand(draw)
     y = int(HEIGHT * 0.12)
@@ -172,8 +216,9 @@ def frame_synonyms(wd: dict, synonyms: list) -> Image.Image:
     return img
 
 
-def frame_tip(wd: dict, tip: str) -> Image.Image:
-    img  = _bg()
+def frame_tip(wd: dict, tip: str, bg_image=None) -> Image.Image:
+    """Memory tip — clear (non-blurred) image."""
+    img  = _bg(bg_image, blur=False)
     draw = ImageDraw.Draw(img)
     _brand(draw)
     y = int(HEIGHT * 0.12)
@@ -260,7 +305,6 @@ def fetch_extended(word: str) -> dict | None:
 
 def _fallback_example(word: str, pos: str, definition: str) -> str:
     """Generate a simple example when the API provides none."""
-    short = " ".join(definition.split()[:6]).rstrip(".,;")
     if pos == "adjective":
         return f"Her {word} approach made a lasting impression on everyone."
     elif pos == "verb":
@@ -398,31 +442,39 @@ def main():
     combined = os.path.join(TEMP_DIR, f"{PREFIX}_audio.mp3")
     _concat_audio(([pron_path] if has_pron else []) + [narr_path], combined)
 
-    # background image (needs PEXELS_API_KEY env var)
-    word_image = fetch_word_image(TEST_WORD)
-    print(f"  bg image   : {'ok' if word_image else 'none (set PEXELS_API_KEY to enable)'}")
+    # fetch multiple images — one per scene that needs a bg
+    print("  fetching images...")
+    images = fetch_word_images(TEST_WORD, count=5)
+    print(f"  images     : {len(images)} fetched {'(set PEXELS_API_KEY to enable)' if not images else ''}")
 
     tip = _make_tip(wd)
     print(f"  memory tip : {tip}")
 
-    # build scene list
+    # build scene list — each image-scene gets a different photo
+    # image slots: 0=definition, 1=example1, 2=example2, 3=synonyms, 4=memory tip
     ex1  = wd.get("example", "")
     ex2  = wd.get("example2", "")
     syns = wd.get("synonyms", [])
 
+    img_slot = 0
     scenes = [
-        (frame_word(wd),                                           DUR_WORD),
-        (frame_phonetic(wd),                                       DUR_PHON),
-        (frame_definition(wd, word_image),                         DUR_DEF),
+        (frame_word(wd),                                                             DUR_WORD),
+        (frame_phonetic(wd),                                                         DUR_PHON),
+        (frame_definition(wd, _img(images, img_slot)),                               DUR_DEF),
     ]
+    img_slot += 1
     if ex1:
-        scenes.append((frame_example(wd, ex1, "Example", word_image),         DUR_EX1))
+        scenes.append((frame_example(wd, ex1, "Example", _img(images, img_slot)),   DUR_EX1))
+        img_slot += 1
     if ex2:
-        scenes.append((frame_example(wd, ex2, "Another Example", word_image), DUR_EX2))
+        scenes.append((frame_example(wd, ex2, "Another Example", _img(images, img_slot)), DUR_EX2))
+        img_slot += 1
     if syns:
-        scenes.append((frame_synonyms(wd, syns),                              DUR_SYN))
-    scenes.append((frame_tip(wd, tip),                                        DUR_TIP))
-    scenes.append((frame_phonetic(wd),                                        DUR_RECAP))
+        scenes.append((frame_synonyms(wd, syns, _img(images, img_slot)),            DUR_SYN))
+        img_slot += 1
+    # memory tip: clear image
+    scenes.append((frame_tip(wd, tip, _img(images, img_slot)),                      DUR_TIP))
+    scenes.append((frame_phonetic(wd),                                               DUR_RECAP))
 
     total = sum(d for _, d in scenes)
     print(f"\n  scenes     : {len(scenes)}")
