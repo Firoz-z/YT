@@ -214,28 +214,27 @@ def fetch_extended(word: str) -> dict | None:
                 audio_url = "https:" + audio_url
             break
 
-    part_of_speech = definition = example = ""
+    # Collect everything in one pass across all meanings + definitions
+    part_of_speech = definition = ""
+    all_examples = []
+    synonyms     = []
+
     for meaning in data.get("meanings", []):
+        pos  = meaning.get("partOfSpeech", "")
         defs = meaning.get("definitions", [])
-        if defs:
-            part_of_speech = meaning.get("partOfSpeech", "")
-            definition     = defs[0].get("definition", "")
-            example        = defs[0].get("example", "")
-            break
+        for d in defs:
+            defn = d.get("definition", "")
+            ex   = d.get("example", "")
+            if defn and not definition:
+                definition     = defn
+                part_of_speech = pos
+            if ex:
+                all_examples.append(ex)
+            synonyms.extend(d.get("synonyms", []))
+        synonyms.extend(meaning.get("synonyms", []))
 
     if not definition:
         return None
-
-    # Extra examples and synonyms from all meanings
-    extra_examples = []
-    synonyms       = []
-    for meaning in data.get("meanings", []):
-        for d in meaning.get("definitions", []):
-            ex = d.get("example", "")
-            if ex and ex != example:
-                extra_examples.append(ex)
-            synonyms.extend(d.get("synonyms", []))
-        synonyms.extend(meaning.get("synonyms", []))
 
     seen, unique_syns = set(), []
     for s in synonyms:
@@ -243,16 +242,34 @@ def fetch_extended(word: str) -> dict | None:
             seen.add(s.lower())
             unique_syns.append(s)
 
+    word = data["word"].lower()
+    ex1  = all_examples[0] if len(all_examples) > 0 else _fallback_example(word, part_of_speech, definition)
+    ex2  = all_examples[1] if len(all_examples) > 1 else ""
+
     return {
-        "word":           data["word"].lower(),
+        "word":           word,
         "phonetic":       phonetic,
         "audio_url":      audio_url,
         "part_of_speech": part_of_speech,
         "definition":     definition,
-        "example":        example,
-        "example2":       extra_examples[0] if extra_examples else "",
+        "example":        ex1,
+        "example2":       ex2,
         "synonyms":       unique_syns[:5],
     }
+
+
+def _fallback_example(word: str, pos: str, definition: str) -> str:
+    """Generate a simple example when the API provides none."""
+    short = " ".join(definition.split()[:6]).rstrip(".,;")
+    if pos == "adjective":
+        return f"Her {word} approach made a lasting impression on everyone."
+    elif pos == "verb":
+        return f"He chose to {word} rather than rush into a decision."
+    elif pos == "noun":
+        return f"The {word} became the most talked-about topic of the week."
+    elif pos == "adverb":
+        return f"She handled the situation {word}, surprising everyone around her."
+    return f"The concept of '{word}' is often misunderstood but deeply important."
 
 
 def _make_tip(wd: dict) -> str:
