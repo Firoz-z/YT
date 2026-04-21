@@ -392,7 +392,7 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     ex1  = wd.get("example", "")
     ex2  = wd.get("example2", "")
     syns = wd.get("synonyms", [])
-    tip  = _make_tip(wd)
+    tip  = wd.get("memory_tip") or _make_tip(wd)
 
     specs = []
     img_slot = 0
