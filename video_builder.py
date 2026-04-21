@@ -303,7 +303,7 @@ def create_short(word_data: dict, pron_audio: str,
     pos    = word_data.get("part_of_speech", "")
     defn   = word_data["definition"]
     syns   = word_data.get("synonyms", [])
-    tip    = _make_tip_text(word_data)
+    tip    = word_data.get("memory_tip") or _make_tip_text(word_data)
     images = word_images or []
 
     def img(i):

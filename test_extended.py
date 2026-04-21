@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 from word_fetcher import download_audio
 from tts import generate_speech
+from llm import enrich_word_data
 from config import (
     TEMP_DIR, OUTPUT_DIR, WIDTH, HEIGHT, FPS,
     FONT_PATHS, BG_TOP, BG_BOTTOM, BRAND_COLOR,
@@ -520,6 +521,9 @@ def main():
     if not wd:
         print("ERROR: no dictionary data found for that word.")
         sys.exit(1)
+
+    print("Enriching with Groq LLM...")
+    wd = enrich_word_data(TEST_WORD, wd)
 
     print(f"  phonetic   : {wd['phonetic']}")
     print(f"  pos        : {wd['part_of_speech']}")

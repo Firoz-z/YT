@@ -6,6 +6,7 @@ from datetime import date, datetime, timezone
 from word_fetcher import fetch_word_data, download_audio
 from video_builder import create_short
 from image_fetcher import fetch_word_images
+from llm import enrich_word_data
 from uploader import upload_short_only
 from config import TEMP_DIR, OUTPUT_DIR
 
@@ -32,11 +33,14 @@ def run(slot: int = 0) -> None:
     word = _get_word(slot)
     print(f"\n[slot {slot}] word: {word}")
 
-    # 1 — fetch dictionary data (includes synonyms)
+    # 1 — fetch dictionary data (phonetic + audio URL)
     word_data = fetch_word_data(word)
     if not word_data:
         print(f"  skipping — no dictionary data for '{word}'")
         return
+
+    # 2 — enrich with Groq (definition, example, memory tip, synonyms)
+    word_data = enrich_word_data(word, word_data)
 
     print(f"  phonetic   : {word_data['phonetic']}")
     print(f"  definition : {word_data['definition'][:80]}...")
