@@ -1,0 +1,426 @@
+"""
+test_extended.py — Preview the extended ~60s Short format locally.
+
+Usage:
+    python test_extended.py              # uses "ephemeral"
+    python test_extended.py serendipity  # any word you want
+
+Output: output/extended_preview.mp4
+Does NOT touch any production files or upload to YouTube.
+"""
+import os
+import sys
+import textwrap
+import subprocess
+
+import requests
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+
+from word_fetcher import download_audio
+from image_fetcher import fetch_word_image
+from tts import generate_speech
+from config import (
+    TEMP_DIR, OUTPUT_DIR, WIDTH, HEIGHT, FPS,
+    FONT_PATHS, BG_TOP, BG_BOTTOM, BRAND_COLOR,
+    YT_CHANNEL_NAME,
+)
+
+TEST_WORD   = sys.argv[1] if len(sys.argv) > 1 else "ephemeral"
+OUTPUT_FILE = os.path.join(OUTPUT_DIR, "extended_preview.mp4")
+PREFIX      = "ext"
+
+# ── scene durations (seconds) ──────────────────────────────────────────────
+DUR_WORD  = 2.0   # scene 1 : word only
+DUR_PHON  = 3.0   # scene 2 : word + phonetic
+DUR_DEF   = 8.0   # scene 3 : definition
+DUR_EX1   = 8.0   # scene 4 : first example
+DUR_EX2   = 8.0   # scene 5 : second example  (skipped if none)
+DUR_SYN   = 7.0   # scene 6 : synonyms        (skipped if none)
+DUR_TIP   = 8.0   # scene 7 : memory tip
+DUR_RECAP = 5.0   # scene 8 : word + phonetic recap
+
+# ── colors ─────────────────────────────────────────────────────────────────
+WHITE   = (255, 255, 255)
+ORANGE  = (255, 140, 50)
+GOLD    = (255, 200, 80)
+CREAM   = (220, 220, 220)
+TAUPE   = (180, 160, 140)
+DIVIDER = (55,  55,  75)
+
+
+# ── helpers ────────────────────────────────────────────────────────────────
+
+def _font(style: str, size: int) -> ImageFont.FreeTypeFont:
+    for path in FONT_PATHS.get(style, []):
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
+
+
+def _bg(img_src=None) -> Image.Image:
+    w, h = WIDTH, HEIGHT
+    if img_src:
+        img = img_src.resize((w, h), Image.LANCZOS)
+        img = img.filter(ImageFilter.GaussianBlur(radius=22))
+        overlay = Image.new("RGB", (w, h), (5, 5, 18))
+        return Image.blend(img, overlay, alpha=0.62)
+    img  = Image.new("RGB", (w, h))
+    draw = ImageDraw.Draw(img)
+    for y in range(h):
+        t = y / h
+        r = int(BG_TOP[0] + (BG_BOTTOM[0] - BG_TOP[0]) * t)
+        g = int(BG_TOP[1] + (BG_BOTTOM[1] - BG_TOP[1]) * t)
+        b = int(BG_TOP[2] + (BG_BOTTOM[2] - BG_TOP[2]) * t)
+        draw.line([(0, y), (w, y)], fill=(r, g, b))
+    return img
+
+
+def _centered(draw, text, font, color, y) -> int:
+    bbox = font.getbbox(text)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    draw.text(((WIDTH - tw) // 2, y), text, font=font, fill=color)
+    return y + th
+
+
+def _wrapped(draw, text, font, color, y, padding=80) -> int:
+    max_w = WIDTH - padding * 2
+    cpl   = max(1, int(max_w / max(1, font.getlength("x"))))
+    for line in textwrap.wrap(text, width=cpl):
+        bbox = font.getbbox(line)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        draw.text(((WIDTH - tw) // 2, y), line, font=font, fill=color)
+        y += th + 12
+    return y
+
+
+def _brand(draw):
+    f    = _font("regular", 34)
+    bbox = f.getbbox(YT_CHANNEL_NAME)
+    draw.text(
+        ((WIDTH - (bbox[2] - bbox[0])) // 2, HEIGHT - 110),
+        YT_CHANNEL_NAME, font=f, fill=BRAND_COLOR,
+    )
+
+
+def _divider(draw, y) -> int:
+    draw.line([(WIDTH // 4, y + 8), (3 * WIDTH // 4, y + 8)], fill=DIVIDER, width=2)
+    return y + 28
+
+
+# ── scene frame builders ───────────────────────────────────────────────────
+
+def frame_word(wd: dict) -> Image.Image:
+    img  = _bg()
+    draw = ImageDraw.Draw(img)
+    _brand(draw)
+    _centered(draw, wd["word"].upper(), _font("bold", 120), WHITE, HEIGHT // 2 - 80)
+    return img
+
+
+def frame_phonetic(wd: dict) -> Image.Image:
+    img  = _bg()
+    draw = ImageDraw.Draw(img)
+    _brand(draw)
+    y = HEIGHT // 2 - 130
+    y = _centered(draw, wd["word"].upper(), _font("bold", 110), WHITE, y) + 28
+    if wd.get("phonetic"):
+        _centered(draw, wd["phonetic"], _font("regular", 56), ORANGE, y)
+    return img
+
+
+def frame_definition(wd: dict, bg_image=None) -> Image.Image:
+    img  = _bg(bg_image)
+    draw = ImageDraw.Draw(img)
+    _brand(draw)
+    y = int(HEIGHT * 0.13)
+    y = _centered(draw, wd["word"].upper(), _font("bold", 96), WHITE, y) + 28
+    if wd.get("phonetic"):
+        y = _centered(draw, wd["phonetic"], _font("regular", 56), ORANGE, y) + 22
+    if wd.get("part_of_speech"):
+        y = _centered(draw, wd["part_of_speech"], _font("regular", 40), GOLD, y) + 20
+    y = _divider(draw, y)
+    if wd.get("definition"):
+        _wrapped(draw, wd["definition"], _font("regular", 48), CREAM, y)
+    return img
+
+
+def frame_example(wd: dict, example: str, label: str, bg_image=None) -> Image.Image:
+    img  = _bg(bg_image)
+    draw = ImageDraw.Draw(img)
+    _brand(draw)
+    y = int(HEIGHT * 0.12)
+    y = _centered(draw, wd["word"].upper(), _font("bold", 80), WHITE, y) + 32
+    y = _centered(draw, label + ":", _font("regular", 44), GOLD, y) + 12
+    y = _divider(draw, y) + 20
+    _wrapped(draw, f'"{example}"', _font("italic", 46), TAUPE, y)
+    return img
+
+
+def frame_synonyms(wd: dict, synonyms: list) -> Image.Image:
+    img  = _bg()
+    draw = ImageDraw.Draw(img)
+    _brand(draw)
+    y = int(HEIGHT * 0.12)
+    y = _centered(draw, wd["word"].upper(), _font("bold", 80), WHITE, y) + 32
+    y = _centered(draw, "Synonyms", _font("regular", 44), GOLD, y) + 12
+    y = _divider(draw, y) + 20
+    for syn in synonyms[:5]:
+        y = _centered(draw, syn, _font("regular", 52), ORANGE, y) + 18
+    return img
+
+
+def frame_tip(wd: dict, tip: str) -> Image.Image:
+    img  = _bg()
+    draw = ImageDraw.Draw(img)
+    _brand(draw)
+    y = int(HEIGHT * 0.12)
+    y = _centered(draw, wd["word"].upper(), _font("bold", 80), WHITE, y) + 32
+    y = _centered(draw, "Memory Tip", _font("regular", 44), GOLD, y) + 12
+    y = _divider(draw, y) + 20
+    _wrapped(draw, tip, _font("italic", 46), CREAM, y)
+    return img
+
+
+# ── data + narration ───────────────────────────────────────────────────────
+
+def fetch_extended(word: str) -> dict | None:
+    """Single API call — returns base word_data + example2 and synonyms."""
+    try:
+        resp = requests.get(
+            f"https://api.dictionaryapi.dev/api/v2/entries/en/{word}", timeout=10
+        )
+        if resp.status_code != 200:
+            return None
+        data = resp.json()[0]
+    except Exception as e:
+        print(f"  [fetch] error: {e}")
+        return None
+
+    phonetic = data.get("phonetic", "")
+    if not phonetic:
+        for p in data.get("phonetics", []):
+            if p.get("text"):
+                phonetic = p["text"]
+                break
+
+    audio_url = None
+    for p in data.get("phonetics", []):
+        if p.get("audio"):
+            audio_url = p["audio"]
+            if audio_url.startswith("//"):
+                audio_url = "https:" + audio_url
+            break
+
+    part_of_speech = definition = example = ""
+    for meaning in data.get("meanings", []):
+        defs = meaning.get("definitions", [])
+        if defs:
+            part_of_speech = meaning.get("partOfSpeech", "")
+            definition     = defs[0].get("definition", "")
+            example        = defs[0].get("example", "")
+            break
+
+    if not definition:
+        return None
+
+    # Extra examples and synonyms from all meanings
+    extra_examples = []
+    synonyms       = []
+    for meaning in data.get("meanings", []):
+        for d in meaning.get("definitions", []):
+            ex = d.get("example", "")
+            if ex and ex != example:
+                extra_examples.append(ex)
+            synonyms.extend(d.get("synonyms", []))
+        synonyms.extend(meaning.get("synonyms", []))
+
+    seen, unique_syns = set(), []
+    for s in synonyms:
+        if s.lower() not in seen:
+            seen.add(s.lower())
+            unique_syns.append(s)
+
+    return {
+        "word":           data["word"].lower(),
+        "phonetic":       phonetic,
+        "audio_url":      audio_url,
+        "part_of_speech": part_of_speech,
+        "definition":     definition,
+        "example":        example,
+        "example2":       extra_examples[0] if extra_examples else "",
+        "synonyms":       unique_syns[:5],
+    }
+
+
+def _make_tip(wd: dict) -> str:
+    word      = wd["word"]
+    pos       = wd.get("part_of_speech", "")
+    short_def = " ".join(wd.get("definition", "").split()[:8])
+    if pos == "adjective":
+        return f"If something is {word}, it means it's {short_def}..."
+    elif pos == "verb":
+        return f"To {word} means to {short_def}..."
+    elif pos == "noun":
+        return f"A {word} is {short_def}..."
+    return f"Remember: {word.upper()} = {short_def}..."
+
+
+def generate_extended_narration(wd: dict, path: str) -> None:
+    word = wd["word"]
+    pos  = wd.get("part_of_speech", "")
+    defn = wd["definition"]
+    ex1  = wd.get("example", "")
+    ex2  = wd.get("example2", "")
+    syns = wd.get("synonyms", [])
+    tip  = _make_tip(wd)
+
+    parts = [f"{word}.", f"{word}."]
+    if pos:
+        parts.append(f"{pos}.")
+    parts.append(defn + ".")
+    if ex1:
+        parts.append(f"For example: {ex1}.")
+    if ex2:
+        parts.append(f"Another example: {ex2}.")
+    if syns:
+        parts.append(f"Some synonyms for {word}: {', '.join(syns[:4])}.")
+    parts.append(f"Memory tip. {tip}")
+
+    generate_speech("  ".join(parts), path, rate="-15%")
+
+
+# ── audio concat ───────────────────────────────────────────────────────────
+
+def _concat_audio(files: list, out: str) -> None:
+    existing = [f for f in files if f and os.path.exists(f)]
+    if not existing:
+        return
+    if len(existing) == 1:
+        subprocess.run(["ffmpeg", "-y", "-i", existing[0], "-c", "copy", out],
+                       check=True, capture_output=True)
+        return
+    inputs = []
+    for f in existing:
+        inputs += ["-i", f]
+    n  = len(existing)
+    fc = "".join(f"[{i}:a]" for i in range(n)) + f"concat=n={n}:v=0:a=1[out]"
+    subprocess.run(["ffmpeg", "-y"] + inputs +
+                   ["-filter_complex", fc, "-map", "[out]", out],
+                   check=True, capture_output=True)
+
+
+# ── render ─────────────────────────────────────────────────────────────────
+
+def _render(scenes: list, audio: str, output: str) -> None:
+    frame_paths = []
+    for i, (img, _) in enumerate(scenes):
+        path = os.path.join(TEMP_DIR, f"{PREFIX}_scene_{i}.png")
+        img.save(path)
+        frame_paths.append(path)
+
+    concat = os.path.join(TEMP_DIR, f"{PREFIX}_concat.txt")
+    with open(concat, "w") as f:
+        for path, (_, dur) in zip(frame_paths, scenes):
+            f.write(f"file '{path}'\n")
+            f.write(f"duration {dur}\n")
+        f.write(f"file '{frame_paths[-1]}'\n")
+
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-f", "concat", "-safe", "0", "-i", concat,
+        "-i", audio,
+        "-vf", f"scale={WIDTH}:{HEIGHT},fps={FPS}",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k",
+        "-shortest", "-movflags", "+faststart",
+        output,
+    ], check=True, capture_output=True)
+
+    for path in frame_paths:
+        os.remove(path)
+    os.remove(concat)
+
+
+# ── main ───────────────────────────────────────────────────────────────────
+
+def main():
+    os.makedirs(TEMP_DIR,   exist_ok=True)
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+    print(f"\nWord: {TEST_WORD}")
+    print("Fetching data...")
+    wd = fetch_extended(TEST_WORD)
+    if not wd:
+        print("ERROR: no dictionary data found for that word.")
+        sys.exit(1)
+
+    print(f"  phonetic   : {wd['phonetic']}")
+    print(f"  pos        : {wd['part_of_speech']}")
+    print(f"  definition : {wd['definition'][:80]}...")
+    print(f"  example 1  : {wd.get('example', '')[:70] or '(none)'}")
+    print(f"  example 2  : {wd.get('example2', '')[:70] or '(none)'}")
+    print(f"  synonyms   : {wd.get('synonyms', [])}")
+
+    # pronunciation audio
+    pron_path = os.path.join(TEMP_DIR, f"{PREFIX}_pron.mp3")
+    has_pron  = False
+    if wd.get("audio_url"):
+        has_pron = download_audio(wd["audio_url"], pron_path)
+    print(f"  pron audio : {'ok' if has_pron else 'none'}")
+
+    # TTS narration
+    narr_path = os.path.join(TEMP_DIR, f"{PREFIX}_narr.mp3")
+    print("  generating narration (this takes ~5s)...")
+    generate_extended_narration(wd, narr_path)
+
+    # combined audio
+    combined = os.path.join(TEMP_DIR, f"{PREFIX}_audio.mp3")
+    _concat_audio(([pron_path] if has_pron else []) + [narr_path], combined)
+
+    # background image (needs PEXELS_API_KEY env var)
+    word_image = fetch_word_image(TEST_WORD)
+    print(f"  bg image   : {'ok' if word_image else 'none (set PEXELS_API_KEY to enable)'}")
+
+    tip = _make_tip(wd)
+    print(f"  memory tip : {tip}")
+
+    # build scene list
+    ex1  = wd.get("example", "")
+    ex2  = wd.get("example2", "")
+    syns = wd.get("synonyms", [])
+
+    scenes = [
+        (frame_word(wd),                                           DUR_WORD),
+        (frame_phonetic(wd),                                       DUR_PHON),
+        (frame_definition(wd, word_image),                         DUR_DEF),
+    ]
+    if ex1:
+        scenes.append((frame_example(wd, ex1, "Example", word_image),         DUR_EX1))
+    if ex2:
+        scenes.append((frame_example(wd, ex2, "Another Example", word_image), DUR_EX2))
+    if syns:
+        scenes.append((frame_synonyms(wd, syns),                              DUR_SYN))
+    scenes.append((frame_tip(wd, tip),                                        DUR_TIP))
+    scenes.append((frame_phonetic(wd),                                        DUR_RECAP))
+
+    total = sum(d for _, d in scenes)
+    print(f"\n  scenes     : {len(scenes)}")
+    print(f"  duration   : ~{total:.0f}s")
+    print("\nRendering video...")
+
+    _render(scenes, combined, OUTPUT_FILE)
+
+    for f in [pron_path, narr_path, combined]:
+        if os.path.exists(f):
+            os.remove(f)
+
+    print(f"\nDone! Preview saved to:\n  {OUTPUT_FILE}\n")
+    print("Watch it, then let me know if you want to push this to production.\n")
+
+
+if __name__ == "__main__":
+    main()
