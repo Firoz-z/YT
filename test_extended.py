@@ -425,20 +425,7 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     img_slot += 1
 
     # Scene 4 — example 1
-    if ex1:
-        specs.append({
-            "frame": frame_example(wd, ex1, "Example", _img(images, img_slot)),
-            "tts":   f"For example.  {ex1}.",
-        })
-        img_slot += 1
-
-    # Scene 5 — example 2
-    if ex2:
-        specs.append({
-            "frame": frame_example(wd, ex2, "Another Example", _img(images, img_slot)),
-            "tts":   f"Another example.  {ex2}.",
-        })
-        img_slot += 1
+    # Scene 4 & 5 — examples removed (Wordnik API key pending, add back in ~1 week)
 
     # Scene 6 — synonyms
     if syns:
