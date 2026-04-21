@@ -212,7 +212,22 @@ def frame_word(wd: dict) -> Image.Image:
     img  = _bg()
     draw = ImageDraw.Draw(img)
     _brand(draw)
-    _centered(draw, wd["word"].upper(), _font("bold", 120), WHITE, HEIGHT // 2 - 80)
+
+    f_hook  = _font("regular", 52)
+    f_word  = _font("bold",    130)
+    f_hook2 = _font("regular", 52)
+
+    # measure heights to vertically centre the group
+    h_top  = f_hook.getbbox("Do you know what")[3]
+    h_word = f_word.getbbox(wd["word"].upper())[3]
+    h_bot  = f_hook2.getbbox("means?")[3]
+    gap    = 24
+    total  = h_top + gap + h_word + gap + h_bot
+    y      = (HEIGHT - total) // 2
+
+    y = _centered(draw, "Do you know what", f_hook, CREAM,  y) + gap
+    y = _centered(draw, wd["word"].upper(), f_word, WHITE,  y) + gap
+    _centered(draw,     "means?",           f_hook2, CREAM, y)
     return img
 
 
@@ -412,10 +427,10 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     specs = []
     img_slot = 0
 
-    # Scene 1 — word only
+    # Scene 1 — hook question
     specs.append({
         "frame": frame_word(wd),
-        "tts":   f"{word}.  {word}.",
+        "tts":   f"Do you know what {word} means?",
     })
 
     # Scene 2 — phonetic: use pronunciation audio from API if available
