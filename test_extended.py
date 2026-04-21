@@ -248,8 +248,8 @@ def frame_synonyms(wd: dict, synonyms: list, bg_image=None) -> Image.Image:
     y = _centered(draw, wd["word"].upper(), _font("bold", 80), WHITE, y) + 32
     y = _centered(draw, "Synonyms", _font("regular", 44), GOLD, y) + 12
     y = _divider(draw, y) + 20
-    for syn in synonyms[:5]:
-        y = _centered(draw, syn, _font("regular", 52), ORANGE, y) + 18
+    for syn in synonyms[:4]:
+        y = _centered(draw, syn, _font("regular", 52), ORANGE, y) + 42
     return img
 
 
@@ -430,7 +430,7 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     if syns:
         specs.append({
             "frame": frame_synonyms(wd, syns, _img(images, img_slot)),
-            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:5])}.",
+            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
         })
         img_slot += 1
 
