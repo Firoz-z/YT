@@ -2,6 +2,15 @@ import requests
 
 _API = "https://api.dictionaryapi.dev/api/v2/entries/en/{word}"
 
+# Definitions starting with these words are archaic/rare — skip them
+_SKIP_PREFIXES = (
+    "archaic", "obsolete", "dated", "historical", "rare",
+    "old-fashioned", "formerly", "dialect", "poetic",
+)
+
+def _is_archaic(definition: str) -> bool:
+    return definition.strip().lower().startswith(_SKIP_PREFIXES)
+
 
 def fetch_word_data(word: str) -> dict | None:
     """Return structured word data from the Free Dictionary API."""
@@ -31,15 +40,28 @@ def fetch_word_data(word: str) -> dict | None:
                 audio_url = "https:" + audio_url
             break
 
-    # First definition + example
+    # First non-archaic definition across all meanings
     part_of_speech = definition = example = ""
     for meaning in data.get("meanings", []):
-        defs = meaning.get("definitions", [])
-        if defs:
-            part_of_speech = meaning.get("partOfSpeech", "")
-            definition = defs[0].get("definition", "")
-            example    = defs[0].get("example", "")
+        for d in meaning.get("definitions", []):
+            defn = d.get("definition", "")
+            if defn and not _is_archaic(defn):
+                part_of_speech = meaning.get("partOfSpeech", "")
+                definition     = defn
+                example        = d.get("example", "")
+                break
+        if definition:
             break
+
+    # Fallback: if all definitions are archaic, just take the first one
+    if not definition:
+        for meaning in data.get("meanings", []):
+            defs = meaning.get("definitions", [])
+            if defs:
+                part_of_speech = meaning.get("partOfSpeech", "")
+                definition     = defs[0].get("definition", "")
+                example        = defs[0].get("example", "")
+                break
 
     if not definition:
         return None
