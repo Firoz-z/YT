@@ -174,7 +174,7 @@ def _make_synonyms_frame(word_data: dict, w: int, h: int,
     draw.line([(w // 4, y + 8), (3 * w // 4, y + 8)], fill=(55, 55, 75), width=2)
     y += int(28 * scale) + int(20 * scale)
 
-    for syn in word_data.get("synonyms", [])[:5]:
+    for syn in word_data.get("synonyms", [])[:4]:
         y = _draw_centered(draw, syn, f_syn, PHONETIC_COLOR, y, w) + int(18 * scale)
     return img
 
@@ -359,7 +359,7 @@ def create_short(word_data: dict, pron_audio: str,
     if syns:
         specs.append({
             "frame": _make_synonyms_frame(word_data, WIDTH, HEIGHT, img(img_slot)),
-            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:5])}.",
+            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
         })
         img_slot += 1
 
