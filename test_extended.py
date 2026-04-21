@@ -430,7 +430,7 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     if syns:
         specs.append({
             "frame": frame_synonyms(wd, syns, _img(images, img_slot)),
-            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
+            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:5])}.",
         })
         img_slot += 1
 

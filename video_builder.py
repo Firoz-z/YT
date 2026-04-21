@@ -359,7 +359,7 @@ def create_short(word_data: dict, pron_audio: str,
     if syns:
         specs.append({
             "frame": _make_synonyms_frame(word_data, WIDTH, HEIGHT, img(img_slot)),
-            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
+            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:5])}.",
         })
         img_slot += 1
 
