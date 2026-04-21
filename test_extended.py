@@ -29,15 +29,7 @@ TEST_WORD   = sys.argv[1] if len(sys.argv) > 1 else "ephemeral"
 OUTPUT_FILE = os.path.join(OUTPUT_DIR, "extended_preview.mp4")
 PREFIX      = "ext"
 
-# ── scene durations (seconds) ──────────────────────────────────────────────
-DUR_WORD  = 2.0   # scene 1 : word only
-DUR_PHON  = 3.0   # scene 2 : word + phonetic
-DUR_DEF   = 8.0   # scene 3 : definition        — blurred image
-DUR_EX1   = 8.0   # scene 4 : first example     — blurred image (different)
-DUR_EX2   = 8.0   # scene 5 : second example    — blurred image (different)
-DUR_SYN   = 7.0   # scene 6 : synonyms          — blurred image (different)
-DUR_TIP   = 8.0   # scene 7 : memory tip        — CLEAR image
-DUR_RECAP = 5.0   # scene 8 : word + phonetic recap
+PADDING     = 0.4   # seconds of visual hold after each audio clip ends
 
 # ── colors ─────────────────────────────────────────────────────────────────
 WHITE   = (255, 255, 255)
@@ -69,10 +61,8 @@ def _bg(img_src=None, blur: bool = True) -> Image.Image:
             overlay = Image.new("RGB", (w, h), (5, 5, 18))
             return Image.blend(img, overlay, alpha=0.62)
         else:
-            # Clear image — light dark overlay so text stays readable
             overlay = Image.new("RGB", (w, h), (0, 0, 0))
             return Image.blend(img, overlay, alpha=0.30)
-    # Fallback: dark gradient
     img  = Image.new("RGB", (w, h))
     draw = ImageDraw.Draw(img)
     for y in range(h):
@@ -116,10 +106,18 @@ def _divider(draw, y) -> int:
     return y + 28
 
 
-# ── image fetcher (multiple images) ───────────────────────────────────────
+def get_audio_duration(path: str) -> float:
+    result = subprocess.run(
+        ["ffprobe", "-v", "quiet", "-show_entries", "format=duration",
+         "-of", "csv=p=0", path],
+        capture_output=True, text=True, check=True,
+    )
+    return float(result.stdout.strip())
+
+
+# ── image fetcher ──────────────────────────────────────────────────────────
 
 def fetch_word_images(word: str, count: int = 5) -> list:
-    """Fetch up to `count` distinct images from Pexels for the word."""
     api_key = os.environ.get("PEXELS_API_KEY", "")
     if not api_key:
         return []
@@ -150,7 +148,6 @@ def fetch_word_images(word: str, count: int = 5) -> list:
 
 
 def _img(images: list, index: int):
-    """Return image at index, or None if not available."""
     return images[index] if index < len(images) else (images[-1] if images else None)
 
 
@@ -217,7 +214,6 @@ def frame_synonyms(wd: dict, synonyms: list, bg_image=None) -> Image.Image:
 
 
 def frame_tip(wd: dict, tip: str, bg_image=None) -> Image.Image:
-    """Memory tip — clear (non-blurred) image."""
     img  = _bg(bg_image, blur=False)
     draw = ImageDraw.Draw(img)
     _brand(draw)
@@ -229,10 +225,9 @@ def frame_tip(wd: dict, tip: str, bg_image=None) -> Image.Image:
     return img
 
 
-# ── data + narration ───────────────────────────────────────────────────────
+# ── data fetcher ───────────────────────────────────────────────────────────
 
 def fetch_extended(word: str) -> dict | None:
-    """Single API call — returns base word_data + example2 and synonyms."""
     try:
         resp = requests.get(
             f"https://api.dictionaryapi.dev/api/v2/entries/en/{word}", timeout=10
@@ -259,7 +254,6 @@ def fetch_extended(word: str) -> dict | None:
                 audio_url = "https:" + audio_url
             break
 
-    # Collect everything in one pass across all meanings + definitions
     part_of_speech = definition = ""
     all_examples = []
     synonyms     = []
@@ -304,7 +298,6 @@ def fetch_extended(word: str) -> dict | None:
 
 
 def _fallback_example(word: str, pos: str, definition: str) -> str:
-    """Generate a simple example when the API provides none."""
     if pos == "adjective":
         return f"Her {word} approach made a lasting impression on everyone."
     elif pos == "verb":
@@ -329,7 +322,13 @@ def _make_tip(wd: dict) -> str:
     return f"Remember: {word.upper()} = {short_def}..."
 
 
-def generate_extended_narration(wd: dict, path: str) -> None:
+# ── per-scene audio builder ────────────────────────────────────────────────
+
+def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) -> list:
+    """
+    Returns list of dicts: {frame, audio_path, tts_text}
+    audio_path is pre-filled only for the pron scene; others get tts_text generated.
+    """
     word = wd["word"]
     pos  = wd.get("part_of_speech", "")
     defn = wd["definition"]
@@ -338,19 +337,72 @@ def generate_extended_narration(wd: dict, path: str) -> None:
     syns = wd.get("synonyms", [])
     tip  = _make_tip(wd)
 
-    parts = [f"{word}.", f"{word}."]
-    if pos:
-        parts.append(f"{pos}.")
-    parts.append(defn + ".")
-    if ex1:
-        parts.append(f"For example: {ex1}.")
-    if ex2:
-        parts.append(f"Another example: {ex2}.")
-    if syns:
-        parts.append(f"Some synonyms for {word}: {', '.join(syns[:4])}.")
-    parts.append(f"Memory tip. {tip}")
+    specs = []
+    img_slot = 0
 
-    generate_speech("  ".join(parts), path, rate="-15%")
+    # Scene 1 — word only
+    specs.append({
+        "frame": frame_word(wd),
+        "tts":   f"{word}.  {word}.",
+    })
+
+    # Scene 2 — phonetic: use pronunciation audio from API if available
+    if has_pron:
+        specs.append({
+            "frame":      frame_phonetic(wd),
+            "audio_path": pron_path,   # measured, not generated
+        })
+    else:
+        specs.append({
+            "frame": frame_phonetic(wd),
+            "tts":   f"{word}.",
+        })
+
+    # Scene 3 — definition
+    def_text = (f"{pos}.  " if pos else "") + defn + "."
+    specs.append({
+        "frame": frame_definition(wd, _img(images, img_slot)),
+        "tts":   def_text,
+    })
+    img_slot += 1
+
+    # Scene 4 — example 1
+    if ex1:
+        specs.append({
+            "frame": frame_example(wd, ex1, "Example", _img(images, img_slot)),
+            "tts":   f"For example.  {ex1}.",
+        })
+        img_slot += 1
+
+    # Scene 5 — example 2
+    if ex2:
+        specs.append({
+            "frame": frame_example(wd, ex2, "Another Example", _img(images, img_slot)),
+            "tts":   f"Another example.  {ex2}.",
+        })
+        img_slot += 1
+
+    # Scene 6 — synonyms
+    if syns:
+        specs.append({
+            "frame": frame_synonyms(wd, syns, _img(images, img_slot)),
+            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
+        })
+        img_slot += 1
+
+    # Scene 7 — memory tip (clear image)
+    specs.append({
+        "frame": frame_tip(wd, tip, _img(images, img_slot)),
+        "tts":   f"Memory tip.  {tip}",
+    })
+
+    # Scene 8 — recap
+    specs.append({
+        "frame": frame_phonetic(wd),
+        "tts":   f"{word}.",
+    })
+
+    return specs
 
 
 # ── audio concat ───────────────────────────────────────────────────────────
@@ -433,48 +485,35 @@ def main():
         has_pron = download_audio(wd["audio_url"], pron_path)
     print(f"  pron audio : {'ok' if has_pron else 'none'}")
 
-    # TTS narration
-    narr_path = os.path.join(TEMP_DIR, f"{PREFIX}_narr.mp3")
-    print("  generating narration (this takes ~5s)...")
-    generate_extended_narration(wd, narr_path)
-
-    # combined audio
-    combined = os.path.join(TEMP_DIR, f"{PREFIX}_audio.mp3")
-    _concat_audio(([pron_path] if has_pron else []) + [narr_path], combined)
-
-    # fetch multiple images — one per scene that needs a bg
+    # background images
     print("  fetching images...")
     images = fetch_word_images(TEST_WORD, count=5)
     print(f"  images     : {len(images)} fetched {'(set PEXELS_API_KEY to enable)' if not images else ''}")
 
-    tip = _make_tip(wd)
-    print(f"  memory tip : {tip}")
+    # build scene specs (frames + tts text per scene)
+    specs = build_scene_specs(wd, pron_path, has_pron, images)
 
-    # build scene list — each image-scene gets a different photo
-    # image slots: 0=definition, 1=example1, 2=example2, 3=synonyms, 4=memory tip
-    ex1  = wd.get("example", "")
-    ex2  = wd.get("example2", "")
-    syns = wd.get("synonyms", [])
+    # generate per-scene TTS and measure durations
+    print(f"  generating audio for {len(specs)} scenes...")
+    scene_audio_paths = []
+    for i, spec in enumerate(specs):
+        if "audio_path" in spec:
+            # pre-supplied audio (e.g. pronunciation from API)
+            scene_audio_paths.append(spec["audio_path"])
+        else:
+            path = os.path.join(TEMP_DIR, f"{PREFIX}_audio_{i}.mp3")
+            generate_speech(spec["tts"], path, rate="-15%")
+            scene_audio_paths.append(path)
 
-    img_slot = 0
-    scenes = [
-        (frame_word(wd),                                                             DUR_WORD),
-        (frame_phonetic(wd),                                                         DUR_PHON),
-        (frame_definition(wd, _img(images, img_slot)),                               DUR_DEF),
-    ]
-    img_slot += 1
-    if ex1:
-        scenes.append((frame_example(wd, ex1, "Example", _img(images, img_slot)),   DUR_EX1))
-        img_slot += 1
-    if ex2:
-        scenes.append((frame_example(wd, ex2, "Another Example", _img(images, img_slot)), DUR_EX2))
-        img_slot += 1
-    if syns:
-        scenes.append((frame_synonyms(wd, syns, _img(images, img_slot)),            DUR_SYN))
-        img_slot += 1
-    # memory tip: clear image
-    scenes.append((frame_tip(wd, tip, _img(images, img_slot)),                      DUR_TIP))
-    scenes.append((frame_phonetic(wd),                                               DUR_RECAP))
+    # measure each clip duration → set scene duration = audio duration + padding
+    scenes = []
+    for spec, audio_path in zip(specs, scene_audio_paths):
+        dur = get_audio_duration(audio_path) + PADDING
+        scenes.append((spec["frame"], dur))
+
+    # concatenate all scene audio into one track
+    combined = os.path.join(TEMP_DIR, f"{PREFIX}_combined.mp3")
+    _concat_audio(scene_audio_paths, combined)
 
     total = sum(d for _, d in scenes)
     print(f"\n  scenes     : {len(scenes)}")
@@ -483,7 +522,11 @@ def main():
 
     _render(scenes, combined, OUTPUT_FILE)
 
-    for f in [pron_path, narr_path, combined]:
+    # cleanup
+    for path in scene_audio_paths:
+        if path != pron_path and os.path.exists(path):
+            os.remove(path)
+    for f in [pron_path, combined]:
         if os.path.exists(f):
             os.remove(f)
 
