@@ -412,14 +412,21 @@ def _concat_audio(files: list, out: str) -> None:
     if not existing:
         return
     if len(existing) == 1:
-        subprocess.run(["ffmpeg", "-y", "-i", existing[0], "-c", "copy", out],
+        subprocess.run(["ffmpeg", "-y", "-i", existing[0],
+                        "-ar", "44100", "-ac", "1", out],
                        check=True, capture_output=True)
         return
     inputs = []
     for f in existing:
         inputs += ["-i", f]
     n  = len(existing)
-    fc = "".join(f"[{i}:a]" for i in range(n)) + f"concat=n={n}:v=0:a=1[out]"
+    # aformat normalises each stream to same rate/layout before concat
+    aformat = "".join(
+        f"[{i}:a]aformat=sample_rates=44100:channel_layouts=mono[a{i}];"
+        for i in range(n)
+    )
+    concat_in = "".join(f"[a{i}]" for i in range(n))
+    fc = aformat + concat_in + f"concat=n={n}:v=0:a=1[out]"
     subprocess.run(["ffmpeg", "-y"] + inputs +
                    ["-filter_complex", fc, "-map", "[out]", out],
                    check=True, capture_output=True)
