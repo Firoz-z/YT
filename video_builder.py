@@ -1,8 +1,12 @@
 import os
 import subprocess
 import textwrap
+import time
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from config import *
+from tts import generate_speech
+
+AUDIO_PADDING = 0.4   # seconds of visual hold after each audio clip
 
 
 # ---------- font loading ----------
@@ -21,13 +25,11 @@ def _load_font(style: str, size: int) -> ImageFont.FreeTypeFont:
 
 def _make_bg(w: int, h: int, bg_image: Image.Image | None = None) -> Image.Image:
     if bg_image is not None:
-        # Fill canvas, blur heavily, darken for text readability
         img = bg_image.resize((w, h), Image.LANCZOS)
         img = img.filter(ImageFilter.GaussianBlur(radius=22))
         overlay = Image.new("RGB", (w, h), (5, 5, 18))
         img = Image.blend(img, overlay, alpha=0.62)
         return img
-    # Fallback: dark gradient
     img  = Image.new("RGB", (w, h))
     draw = ImageDraw.Draw(img)
     for y in range(h):
@@ -37,6 +39,15 @@ def _make_bg(w: int, h: int, bg_image: Image.Image | None = None) -> Image.Image
         b = int(BG_TOP[2] + (BG_BOTTOM[2] - BG_TOP[2]) * t)
         draw.line([(0, y), (w, y)], fill=(r, g, b))
     return img
+
+
+def _make_bg_clear(w: int, h: int, bg_image: Image.Image | None = None) -> Image.Image:
+    """Non-blurred background for memory tip scene."""
+    if bg_image is not None:
+        img = bg_image.resize((w, h), Image.LANCZOS)
+        overlay = Image.new("RGB", (w, h), (0, 0, 0))
+        return Image.blend(img, overlay, alpha=0.30)
+    return _make_bg(w, h)
 
 
 # ---------- text helpers ----------
@@ -63,7 +74,16 @@ def _draw_wrapped(draw, text, font, color, y, w, padding=80):
     return y
 
 
-# ---------- frame builder ----------
+def _draw_brand(draw, w, h):
+    scale   = w / 1080
+    f_brand = _load_font("regular", int(34 * scale))
+    brand_y = h - int(110 * (h / 1920))
+    bbox    = f_brand.getbbox(YT_CHANNEL_NAME)
+    draw.text(((w - (bbox[2] - bbox[0])) // 2, brand_y),
+              YT_CHANNEL_NAME, font=f_brand, fill=BRAND_COLOR)
+
+
+# ---------- frame builders ----------
 
 def _make_frame(word_data: dict, w: int, h: int,
                 show_phonetic=False, show_definition=False,
@@ -72,20 +92,14 @@ def _make_frame(word_data: dict, w: int, h: int,
 
     img  = _make_bg(w, h, bg_image if show_definition else None)
     draw = ImageDraw.Draw(img)
+    _draw_brand(draw, w, h)
 
     scale   = w / 1080
-    f_word  = _load_font("bold",    int((120 if not show_definition else 96)  * scale))
+    f_word  = _load_font("bold",    int((120 if not show_definition else 96) * scale))
     f_phone = _load_font("regular", int(56 * scale))
     f_pos   = _load_font("regular", int(40 * scale))
     f_def   = _load_font("regular", int(48 * scale))
     f_ex    = _load_font("italic",  int(44 * scale))
-    f_brand = _load_font("regular", int(34 * scale))
-
-    # Brand
-    brand_y = h - int(110 * (h / 1920))
-    bbox    = f_brand.getbbox(YT_CHANNEL_NAME)
-    draw.text(((w - (bbox[2] - bbox[0])) // 2, brand_y),
-              YT_CHANNEL_NAME, font=f_brand, fill=BRAND_COLOR)
 
     word     = word_data["word"].upper()
     phonetic = word_data.get("phonetic", "")
@@ -120,40 +134,137 @@ def _make_frame(word_data: dict, w: int, h: int,
     return img
 
 
+def _make_hook_frame(word_data: dict, w: int, h: int) -> Image.Image:
+    scale  = w / 1080
+    img    = _make_bg(w, h)
+    draw   = ImageDraw.Draw(img)
+    _draw_brand(draw, w, h)
+
+    f_hook = _load_font("regular", int(52 * scale))
+    f_word = _load_font("bold",    int(130 * scale))
+    word   = word_data["word"].upper()
+
+    h_top  = f_hook.getbbox("Do you know what")[3]
+    h_mid  = f_word.getbbox(word)[3]
+    h_bot  = f_hook.getbbox("means?")[3]
+    gap    = int(24 * scale)
+    total  = h_top + gap + h_mid + gap + h_bot
+    y      = (h - total) // 2
+
+    y = _draw_centered(draw, "Do you know what", f_hook, DEFINITION_COLOR, y, w) + gap
+    y = _draw_centered(draw, word,                f_word, WORD_COLOR,       y, w) + gap
+    _draw_centered(draw,     "means?",            f_hook, DEFINITION_COLOR, y, w)
+    return img
+
+
+def _make_synonyms_frame(word_data: dict, w: int, h: int,
+                          bg_image: Image.Image | None = None) -> Image.Image:
+    scale  = w / 1080
+    img    = _make_bg(w, h, bg_image)
+    draw   = ImageDraw.Draw(img)
+    _draw_brand(draw, w, h)
+
+    f_word  = _load_font("bold",    int(80 * scale))
+    f_label = _load_font("regular", int(44 * scale))
+    f_syn   = _load_font("regular", int(52 * scale))
+
+    y = int(h * 0.12)
+    y = _draw_centered(draw, word_data["word"].upper(), f_word, WORD_COLOR, y, w) + int(32 * scale)
+    y = _draw_centered(draw, "Synonyms", f_label, POS_COLOR, y, w) + int(12 * scale)
+    draw.line([(w // 4, y + 8), (3 * w // 4, y + 8)], fill=(55, 55, 75), width=2)
+    y += int(28 * scale) + int(20 * scale)
+
+    for syn in word_data.get("synonyms", [])[:5]:
+        y = _draw_centered(draw, syn, f_syn, PHONETIC_COLOR, y, w) + int(18 * scale)
+    return img
+
+
+def _make_tip_text(word_data: dict) -> str:
+    word      = word_data["word"]
+    pos       = word_data.get("part_of_speech", "")
+    short_def = " ".join(word_data.get("definition", "").split()[:8])
+    if pos == "adjective":
+        return f"If something is {word}, it means it's {short_def}..."
+    elif pos == "verb":
+        return f"To {word} means to {short_def}..."
+    elif pos == "noun":
+        return f"A {word} is {short_def}..."
+    return f"Remember: {word.upper()} = {short_def}..."
+
+
+def _make_tip_frame(word_data: dict, tip: str, w: int, h: int,
+                     bg_image: Image.Image | None = None) -> Image.Image:
+    scale  = w / 1080
+    img    = _make_bg_clear(w, h, bg_image)
+    draw   = ImageDraw.Draw(img)
+    _draw_brand(draw, w, h)
+
+    f_word  = _load_font("bold",    int(80 * scale))
+    f_label = _load_font("regular", int(44 * scale))
+    f_tip   = _load_font("italic",  int(46 * scale))
+
+    y = int(h * 0.12)
+    y = _draw_centered(draw, word_data["word"].upper(), f_word, WORD_COLOR, y, w) + int(32 * scale)
+    y = _draw_centered(draw, "Memory Tip", f_label, POS_COLOR, y, w) + int(12 * scale)
+    draw.line([(w // 4, y + 8), (3 * w // 4, y + 8)], fill=(55, 55, 75), width=2)
+    y += int(28 * scale) + int(20 * scale)
+    _draw_wrapped(draw, tip, f_tip, DEFINITION_COLOR, y, w)
+    return img
+
+
 # ---------- audio ----------
 
-def _concat_audio(files: list[str], out: str) -> None:
+def get_audio_duration(path: str) -> float:
+    result = subprocess.run(
+        ["ffprobe", "-v", "quiet", "-show_entries", "format=duration",
+         "-of", "csv=p=0", path],
+        capture_output=True, text=True, check=True,
+    )
+    return float(result.stdout.strip())
+
+
+def _tts_with_retry(text: str, path: str, rate: str = "-15%", retries: int = 4) -> None:
+    for attempt in range(retries):
+        try:
+            generate_speech(text, path, rate=rate)
+            return
+        except Exception:
+            if attempt == retries - 1:
+                raise
+            time.sleep(3 * (attempt + 1))
+
+
+def _concat_audio(files: list, out: str) -> None:
+    """Concat audio, normalising all streams to 44100 Hz mono first."""
     existing = [f for f in files if f and os.path.exists(f)]
     if not existing:
         return
     if len(existing) == 1:
-        subprocess.run(["ffmpeg", "-y", "-i", existing[0], "-c", "copy", out],
+        subprocess.run(["ffmpeg", "-y", "-i", existing[0],
+                        "-ar", "44100", "-ac", "1", out],
                        check=True, capture_output=True)
         return
     inputs = []
     for f in existing:
         inputs += ["-i", f]
     n  = len(existing)
-    fc = "".join(f"[{i}:a]" for i in range(n)) + f"concat=n={n}:v=0:a=1[out]"
+    aformat = "".join(
+        f"[{i}:a]aformat=sample_rates=44100:channel_layouts=mono[a{i}];"
+        for i in range(n)
+    )
+    concat_in = "".join(f"[a{i}]" for i in range(n))
+    fc = aformat + concat_in + f"concat=n={n}:v=0:a=1[out]"
     subprocess.run(["ffmpeg", "-y"] + inputs +
                    ["-filter_complex", fc, "-map", "[out]", out],
                    check=True, capture_output=True)
 
 
-def _render(scenes: list, w: int, h: int, audio: str, output: str,
-            prefix: str) -> None:
+def _render_scenes(scenes: list, audio: str, w: int, h: int,
+                   output: str, prefix: str) -> None:
     frame_paths = []
-    for i, (kwargs, _) in enumerate(scenes):
-        frame = _make_frame(
-            word_data     = kwargs["word_data"],
-            w             = w, h = h,
-            show_phonetic  = kwargs.get("show_phonetic", False),
-            show_definition= kwargs.get("show_definition", False),
-            show_example   = kwargs.get("show_example", False),
-            bg_image       = kwargs.get("bg_image"),
-        )
+    for i, (img, _) in enumerate(scenes):
         path = os.path.join(TEMP_DIR, f"{prefix}_scene_{i}.png")
-        frame.save(path)
+        img.save(path)
         frame_paths.append(path)
 
     concat = os.path.join(TEMP_DIR, f"{prefix}_concat.txt")
@@ -175,26 +286,84 @@ def _render(scenes: list, w: int, h: int, audio: str, output: str,
         output,
     ], check=True, capture_output=True)
 
+    for path in frame_paths:
+        if os.path.exists(path):
+            os.remove(path)
+    if os.path.exists(concat):
+        os.remove(concat)
+
 
 # ---------- public API ----------
 
 def create_short(word_data: dict, pron_audio: str,
-                 narration_audio: str, output_path: str,
-                 word_image=None) -> None:
+                 output_path: str, word_images: list = None) -> None:
     os.makedirs(TEMP_DIR, exist_ok=True)
-    combined = os.path.join(TEMP_DIR, "short_audio.mp3")
-    _concat_audio([pron_audio, narration_audio], combined)
 
-    d = word_data
-    scenes = [
-        ({"word_data": d},                                                                          SCENE1_DUR),
-        ({"word_data": d, "show_phonetic": True},                                                   SCENE2_DUR),
-        ({"word_data": d, "show_phonetic": True, "show_definition": True,
-          "bg_image": word_image},                                                                  SCENE3_DUR),
-        ({"word_data": d, "show_phonetic": True, "show_definition": True,
-          "show_example": True, "bg_image": word_image},                                           SCENE4_DUR),
+    word   = word_data["word"]
+    pos    = word_data.get("part_of_speech", "")
+    defn   = word_data["definition"]
+    syns   = word_data.get("synonyms", [])
+    tip    = _make_tip_text(word_data)
+    images = word_images or []
+
+    def img(i):
+        return images[i] if i < len(images) else (images[-1] if images else None)
+
+    img_slot = 0
+    specs = [
+        {"frame": _make_hook_frame(word_data, WIDTH, HEIGHT),
+         "tts":   f"Do you know what {word} means?"},
+        {"frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True),
+         "audio": pron_audio if pron_audio and os.path.exists(pron_audio) else None,
+         "tts":   f"{word}."},
+        {"frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True,
+                              show_definition=True, bg_image=img(img_slot)),
+         "tts":   (f"{pos}.  " if pos else "") + defn + "."},
     ]
-    _render(scenes, WIDTH, HEIGHT, combined, output_path, "short")
+    img_slot += 1
+
+    if syns:
+        specs.append({
+            "frame": _make_synonyms_frame(word_data, WIDTH, HEIGHT, img(img_slot)),
+            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
+        })
+        img_slot += 1
+
+    specs.append({
+        "frame": _make_tip_frame(word_data, tip, WIDTH, HEIGHT, img(img_slot)),
+        "tts":   f"Memory tip.  {tip}",
+    })
+    specs.append({
+        "frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True),
+        "tts":   f"{word}.",
+    })
+
+    # Generate per-scene audio
+    scene_audio = []
+    for i, spec in enumerate(specs):
+        pre = spec.get("audio")
+        if pre and os.path.exists(pre):
+            scene_audio.append(pre)
+        else:
+            path = os.path.join(TEMP_DIR, f"short_a_{i}.mp3")
+            _tts_with_retry(spec["tts"], path)
+            scene_audio.append(path)
+
+    # Scene duration = actual audio length + padding
+    scenes = []
+    for spec, apath in zip(specs, scene_audio):
+        dur = get_audio_duration(apath) + AUDIO_PADDING
+        scenes.append((spec["frame"], dur))
+
+    combined = os.path.join(TEMP_DIR, "short_audio.mp3")
+    _concat_audio(scene_audio, combined)
+    _render_scenes(scenes, combined, WIDTH, HEIGHT, output_path, "short")
+
+    for p in scene_audio:
+        if p != pron_audio and os.path.exists(p):
+            os.remove(p)
+    if os.path.exists(combined):
+        os.remove(combined)
 
 
 def create_long_video(word_data: dict, pron_audio: str,
@@ -204,13 +373,22 @@ def create_long_video(word_data: dict, pron_audio: str,
     combined = os.path.join(TEMP_DIR, "long_audio.mp3")
     _concat_audio([pron_audio, narration_audio], combined)
 
-    d = word_data
-    scenes = [
-        ({"word_data": d},                                                                              LONG_SCENE1_DUR),
-        ({"word_data": d, "show_phonetic": True},                                                      LONG_SCENE2_DUR),
-        ({"word_data": d, "show_phonetic": True, "show_definition": True,
-          "bg_image": word_image},                                                                     LONG_SCENE3_DUR),
-        ({"word_data": d, "show_phonetic": True, "show_definition": True,
-          "show_example": True, "bg_image": word_image},                                             LONG_SCENE4_DUR),
+    scenes_raw = [
+        ({"word_data": word_data},                                                                          LONG_SCENE1_DUR),
+        ({"word_data": word_data, "show_phonetic": True},                                                   LONG_SCENE2_DUR),
+        ({"word_data": word_data, "show_phonetic": True, "show_definition": True,
+          "bg_image": word_image},                                                                          LONG_SCENE3_DUR),
+        ({"word_data": word_data, "show_phonetic": True, "show_definition": True,
+          "show_example": True, "bg_image": word_image},                                                   LONG_SCENE4_DUR),
     ]
-    _render(scenes, LONG_WIDTH, LONG_HEIGHT, combined, output_path, "long")
+    scenes = [
+        (_make_frame(kw["word_data"], LONG_WIDTH, LONG_HEIGHT,
+                     show_phonetic=kw.get("show_phonetic", False),
+                     show_definition=kw.get("show_definition", False),
+                     show_example=kw.get("show_example", False),
+                     bg_image=kw.get("bg_image")), dur)
+        for kw, dur in scenes_raw
+    ]
+    _render_scenes(scenes, combined, LONG_WIDTH, LONG_HEIGHT, output_path, "long")
+    if os.path.exists(combined):
+        os.remove(combined)

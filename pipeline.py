@@ -1,13 +1,11 @@
-"""Main pipeline — fetches today's word, builds two videos, uploads them."""
+"""Main pipeline — fetches today's word, builds video, uploads it."""
 import os
 import sys
-import shutil
 from datetime import date, datetime, timezone
 
 from word_fetcher import fetch_word_data, download_audio
-from tts import generate_narration
-from video_builder import create_short, create_long_video
-from image_fetcher import fetch_word_image
+from video_builder import create_short
+from image_fetcher import fetch_word_images
 from uploader import upload_short_only
 from config import TEMP_DIR, OUTPUT_DIR
 
@@ -34,7 +32,7 @@ def run(slot: int = 0) -> None:
     word = _get_word(slot)
     print(f"\n[slot {slot}] word: {word}")
 
-    # 1 — fetch dictionary data
+    # 1 — fetch dictionary data (includes synonyms)
     word_data = fetch_word_data(word)
     if not word_data:
         print(f"  skipping — no dictionary data for '{word}'")
@@ -42,6 +40,7 @@ def run(slot: int = 0) -> None:
 
     print(f"  phonetic   : {word_data['phonetic']}")
     print(f"  definition : {word_data['definition'][:80]}...")
+    print(f"  synonyms   : {word_data.get('synonyms', [])}")
 
     # 2 — pronunciation audio
     pron_path = os.path.join(TEMP_DIR, f"pron_{slot}.mp3")
@@ -50,39 +49,33 @@ def run(slot: int = 0) -> None:
         has_pron = download_audio(word_data["audio_url"], pron_path)
     pron_arg = pron_path if has_pron else ""
 
-    # 3 — TTS narration
-    narration_short = os.path.join(TEMP_DIR, f"narration_short_{slot}.mp3")
-    narration_long  = os.path.join(TEMP_DIR, f"narration_long_{slot}.mp3")
-    generate_narration(word_data, narration_short, slow=False)
-    generate_narration(word_data, narration_long,  slow=True)
-
-    # 4 — word image
-    word_image = fetch_word_image(word)
-    print(f"  image      : {'ok' if word_image else 'none'}")
+    # 3 — background images (Pexels, definition-keyword search)
+    word_images = fetch_word_images(word_data, count=5)
+    print(f"  images     : {len(word_images)} fetched")
 
     today = date.today().isoformat()
 
-    # 5 — build Short only (long video disabled until quota increase approved)
+    # 4 — build Short (per-scene audio + sync, hook + definition + synonyms + tip)
     short_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_s{slot}_short.mp4")
-    create_short(word_data, pron_arg, narration_short, short_path, word_image=word_image)
+    create_short(word_data, pron_arg, short_path, word_images=word_images)
 
+    # 5 — upload
     short_id = upload_short_only(short_path, word_data)
     print(f"  short  → https://youtube.com/shorts/{short_id}")
 
-    # cleanup slot temp files
-    for f in [pron_path, narration_short, narration_long]:
-        if os.path.exists(f):
-            os.remove(f)
+    # cleanup
+    if os.path.exists(pron_path):
+        os.remove(pron_path)
 
 
 def _slot_from_hour() -> int:
     """Map current UTC hour to a slot (0-4) matching the cron schedule."""
     hour = datetime.now(timezone.utc).hour
-    if hour < 9:    return 0   # 7:00 AM trigger
-    elif hour < 13: return 1   # 11:00 AM trigger
-    elif hour < 17: return 2   # 3:00 PM trigger
-    elif hour < 20: return 3   # 6:30 PM trigger
-    else:           return 4   # 9:00 PM trigger
+    if hour < 9:    return 0
+    elif hour < 13: return 1
+    elif hour < 17: return 2
+    elif hour < 20: return 3
+    else:           return 4
 
 
 if __name__ == "__main__":

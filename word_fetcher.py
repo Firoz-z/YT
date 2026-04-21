@@ -44,6 +44,19 @@ def fetch_word_data(word: str) -> dict | None:
     if not definition:
         return None
 
+    # Synonyms across all meanings
+    synonyms = []
+    for meaning in data.get("meanings", []):
+        for d in meaning.get("definitions", []):
+            synonyms.extend(d.get("synonyms", []))
+        synonyms.extend(meaning.get("synonyms", []))
+
+    seen, unique_syns = set(), []
+    for s in synonyms:
+        if s.lower() not in seen:
+            seen.add(s.lower())
+            unique_syns.append(s)
+
     return {
         "word":           data["word"].lower(),
         "phonetic":       phonetic,
@@ -51,6 +64,7 @@ def fetch_word_data(word: str) -> dict | None:
         "part_of_speech": part_of_speech,
         "definition":     definition,
         "example":        example,
+        "synonyms":       unique_syns[:5],
     }
 
 
