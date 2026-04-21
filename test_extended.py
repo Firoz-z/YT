@@ -144,29 +144,40 @@ def _build_prompt(wd: dict, angle: str = "concept") -> str:
 
 def _pollinations_image(prompt: str, seed: int = 42) -> Image.Image | None:
     """Fetch one AI-generated image from Pollinations.ai."""
-    try:
-        url = (
-            "https://image.pollinations.ai/prompt/"
-            + requests.utils.quote(prompt)
-            + f"?width=1080&height=1920&nologo=true&seed={seed}"
-        )
-        resp = requests.get(url, timeout=40)
-        if resp.status_code == 200:
-            return Image.open(BytesIO(resp.content)).convert("RGB")
-    except Exception as e:
-        print(f"  [pollinations] error: {e}")
+    for attempt in range(2):
+        try:
+            url = (
+                "https://image.pollinations.ai/prompt/"
+                + requests.utils.quote(prompt)
+                + f"?width=1080&height=1920&nologo=true&seed={seed}"
+            )
+            resp = requests.get(url, timeout=90)
+            if resp.status_code == 200:
+                return Image.open(BytesIO(resp.content)).convert("RGB")
+        except Exception as e:
+            print(f"    attempt {attempt+1} failed: {e}")
     return None
 
 
 def generate_word_images(wd: dict) -> list:
-    """Generate scene images via Pollinations.ai — one per image-scene."""
-    angles = ["concept", "emotion", "scene", "emotion", "memory"]
+    """Generate 2 AI images via Pollinations.ai and reuse across scenes.
+    Image 0 — conceptual (used blurred for definition/example/synonyms)
+    Image 1 — symbolic   (used clear for memory tip)
+    Slots 2-4 reuse image 0.
+    """
+    prompts = [
+        _build_prompt(wd, "concept"),   # blurred scenes
+        _build_prompt(wd, "memory"),    # memory tip (clear)
+    ]
     images = []
-    for i, angle in enumerate(angles):
-        prompt = _build_prompt(wd, angle)
-        print(f"    [{i+1}/5] prompt: {prompt[:60]}...")
+    for i, prompt in enumerate(prompts):
+        print(f"    [{i+1}/2] {prompt[:70]}...")
         img = _pollinations_image(prompt, seed=i * 17)
-        images.append(img)   # None if failed — _img() handles gracefully
+        images.append(img)
+
+    # pad slots 2-4 with image 0 so _img() lookups work for all scenes
+    concept_img = images[0]
+    images += [concept_img, concept_img, concept_img]
     return images
 
 
@@ -565,7 +576,7 @@ def main():
 
     # background images — Pollinations.ai (AI-generated, always relevant)
     # falls back to Pexels if Pollinations fails
-    print("  generating AI images via Pollinations.ai (this takes ~20s)...")
+    print("  generating AI images via Pollinations.ai (takes ~60-90s, please wait)...")
     images = generate_word_images(wd)
     if not any(images):
         print("  Pollinations failed, falling back to Pexels...")
