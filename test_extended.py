@@ -282,6 +282,23 @@ def fetch_extended(word: str) -> dict | None:
             unique_syns.append(s)
 
     word = data["word"].lower()
+
+    # If API gave no examples, try fetching a different entry (some words have multiple)
+    if not all_examples:
+        try:
+            r2 = requests.get(
+                f"https://api.dictionaryapi.dev/api/v2/entries/en/{word}", timeout=10
+            )
+            if r2.status_code == 200:
+                for entry in r2.json():
+                    for meaning in entry.get("meanings", []):
+                        for d in meaning.get("definitions", []):
+                            ex = d.get("example", "")
+                            if ex:
+                                all_examples.append(ex)
+        except Exception:
+            pass
+
     ex1  = all_examples[0] if len(all_examples) > 0 else _fallback_example(word, part_of_speech, definition)
     ex2  = all_examples[1] if len(all_examples) > 1 else ""
 
@@ -299,14 +316,14 @@ def fetch_extended(word: str) -> dict | None:
 
 def _fallback_example(word: str, pos: str, definition: str) -> str:
     if pos == "adjective":
-        return f"Her {word} approach made a lasting impression on everyone."
+        return f"The {word} nature of the experience left everyone deeply moved."
     elif pos == "verb":
-        return f"He chose to {word} rather than rush into a decision."
+        return f"She decided to {word} it slowly, paying close attention to every detail."
     elif pos == "noun":
-        return f"The {word} became the most talked-about topic of the week."
+        return f"She picked up the {word} and examined it carefully before putting it down."
     elif pos == "adverb":
-        return f"She handled the situation {word}, surprising everyone around her."
-    return f"The concept of '{word}' is often misunderstood but deeply important."
+        return f"He spoke {word}, making sure every word landed with full effect."
+    return f"People often overlook '{word}', yet it plays a vital role in everyday life."
 
 
 def _make_tip(wd: dict) -> str:
