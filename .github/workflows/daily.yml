@@ -2,11 +2,9 @@ name: Daily Word Video
 
 on:
   schedule:
-    - cron: "0 6 * * *"    # slot 0 — fires at 6 AM, uploads randomly within 6-7 AM UTC
-    - cron: "0 10 * * *"   # slot 1 — fires at 10 AM, uploads randomly within 10-11 AM UTC
-    - cron: "0 14 * * *"   # slot 2 — fires at 2 PM, uploads randomly within 2-3 PM UTC
-    - cron: "0 17 * * *"   # slot 3 — fires at 5 PM, uploads randomly within 5-6 PM UTC
-    - cron: "0 20 * * *"   # slot 4 — fires at 8 PM, uploads randomly within 8-9 PM UTC
+    - cron: "0 8 * * *"    # slot 0 — fires at 8 AM, uploads randomly within 8-9 AM UTC
+    - cron: "0 14 * * *"   # slot 1 — fires at 2 PM, uploads randomly within 2-3 PM UTC
+    - cron: "0 19 * * *"   # slot 2 — fires at 7 PM, uploads randomly within 7-8 PM UTC
   workflow_dispatch:        # manual trigger (skips random sleep)
 
 jobs:

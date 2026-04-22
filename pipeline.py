@@ -11,7 +11,7 @@ from llm import enrich_word_data
 from uploader import upload_short_only
 from config import TEMP_DIR, OUTPUT_DIR
 
-VIDEOS_PER_DAY = 5
+VIDEOS_PER_DAY = 3
 
 
 def _get_word(slot: int) -> str:
@@ -83,13 +83,11 @@ def run(slot: int = 0) -> None:
 
 
 def _slot_from_hour() -> int:
-    """Map current UTC hour to a slot (0-4) matching the cron schedule."""
+    """Map current UTC hour to a slot (0-2) matching the cron schedule."""
     hour = datetime.now(timezone.utc).hour
-    if hour < 9:    return 0
-    elif hour < 13: return 1
-    elif hour < 17: return 2
-    elif hour < 20: return 3
-    else:           return 4
+    if hour < 12:   return 0
+    elif hour < 17: return 1
+    else:           return 2
 
 
 if __name__ == "__main__":
