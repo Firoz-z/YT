@@ -1,6 +1,7 @@
 """Main pipeline — fetches today's word, builds video, uploads it."""
 import os
 import sys
+import random
 from datetime import date, datetime, timezone
 
 from word_fetcher import fetch_word_data, download_audio
@@ -14,16 +15,25 @@ VIDEOS_PER_DAY = 5
 
 
 def _get_word(slot: int) -> str:
-    """Pick a unique word for today's slot. No word repeats until list is exhausted."""
+    """Pick a unique word for today's slot.
+    Each cycle through the full list uses a different shuffle so order varies
+    between cycles while guaranteeing no repeats within a cycle.
+    """
     with open("words.txt") as f:
         words = [
             w.strip().lower()
             for w in f
             if w.strip() and not w.startswith("#")
         ]
-    days  = (date.today() - date(2024, 1, 1)).days
-    index = (days * VIDEOS_PER_DAY + slot) % len(words)
-    return words[index]
+    days        = (date.today() - date(2024, 1, 1)).days
+    global_slot = days * VIDEOS_PER_DAY + slot
+    cycle       = global_slot // len(words)
+    position    = global_slot % len(words)
+
+    rng = random.Random(cycle)
+    shuffled = words[:]
+    rng.shuffle(shuffled)
+    return shuffled[position]
 
 
 def run(slot: int = 0) -> None:
