@@ -368,13 +368,16 @@ def create_short(word_data: dict, pron_audio: str,
     img_slot = 0
     specs = [
         {"frame": _make_hook_frame(word_data, WIDTH, HEIGHT),
-         "tts":   f"Do you know what {word} means?"},
+         "tts":   f"Do you know what {word} means?",
+         "rate":  "+50%"},
         {"frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True),
          "audio": pron_audio if pron_audio and os.path.exists(pron_audio) else None,
-         "tts":   f"{word}."},
+         "tts":   f"{word}.",
+         "rate":  "+0%"},
         {"frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True,
                               show_definition=True, bg_image=img(img_slot)),
-         "tts":   (f"{pos}.  " if pos else "") + defn + "."},
+         "tts":   (f"{pos}.  " if pos else "") + defn + ".",
+         "rate":  "+50%"},
     ]
     img_slot += 1
 
@@ -383,6 +386,7 @@ def create_short(word_data: dict, pron_audio: str,
         specs.append({
             "frame": _make_example_frame(word_data, WIDTH, HEIGHT, img(img_slot)),
             "tts":   f"For example.  {example}",
+            "rate":  "+50%",
         })
         img_slot += 1
 
@@ -390,16 +394,19 @@ def create_short(word_data: dict, pron_audio: str,
         specs.append({
             "frame": _make_synonyms_frame(word_data, WIDTH, HEIGHT, img(img_slot)),
             "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
+            "rate":  "+0%",
         })
         img_slot += 1
 
     specs.append({
         "frame": _make_tip_frame(word_data, tip, WIDTH, HEIGHT, img(img_slot)),
         "tts":   f"Memory tip.  {tip}",
+        "rate":  "+50%",
     })
     specs.append({
         "frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True),
         "tts":   f"{word}.",
+        "rate":  "+50%",
     })
 
     # Render each scene as its own clip (frame + audio married together),
@@ -411,7 +418,7 @@ def create_short(word_data: dict, pron_audio: str,
             apath, owned = pre, False
         else:
             apath = os.path.join(TEMP_DIR, f"short_a_{i}.mp3")
-            _tts_with_retry(spec["tts"], apath)
+            _tts_with_retry(spec["tts"], apath, rate=spec.get("rate", "+0%"))
             owned = True
 
         dur  = get_audio_duration(apath) + AUDIO_PADDING

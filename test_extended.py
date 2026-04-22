@@ -401,18 +401,20 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     specs.append({
         "frame": frame_word(wd),
         "tts":   f"Do you know what {word} means?",
+        "rate":  "+50%",
     })
 
     # Scene 2 — phonetic: use pronunciation audio from API if available
     if has_pron:
         specs.append({
             "frame":      frame_phonetic(wd),
-            "audio_path": pron_path,   # measured, not generated
+            "audio_path": pron_path,
         })
     else:
         specs.append({
             "frame": frame_phonetic(wd),
             "tts":   f"{word}.",
+            "rate":  "+0%",
         })
 
     # Scene 3 — definition
@@ -420,6 +422,7 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     specs.append({
         "frame": frame_definition(wd, _img(images, img_slot)),
         "tts":   def_text,
+        "rate":  "+50%",
     })
     img_slot += 1
 
@@ -428,6 +431,7 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
         specs.append({
             "frame": frame_example(wd, wd["example"], "Example", _img(images, img_slot)),
             "tts":   f"For example.  {wd['example']}",
+            "rate":  "+50%",
         })
         img_slot += 1
 
@@ -436,19 +440,22 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
         specs.append({
             "frame": frame_synonyms(wd, syns, _img(images, img_slot)),
             "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
+            "rate":  "+0%",
         })
         img_slot += 1
 
-    # Scene 7 — memory tip (clear image)
+    # Scene 6 — memory tip (clear image)
     specs.append({
         "frame": frame_tip(wd, tip, _img(images, img_slot)),
         "tts":   f"Memory tip.  {tip}",
+        "rate":  "+50%",
     })
 
-    # Scene 8 — recap
+    # Scene 7 — recap
     specs.append({
         "frame": frame_phonetic(wd),
         "tts":   f"{word}.",
+        "rate":  "+50%",
     })
 
     return specs
@@ -539,7 +546,7 @@ def main():
             apath = os.path.join(TEMP_DIR, f"{PREFIX}_audio_{i}.mp3")
             for attempt in range(4):
                 try:
-                    generate_speech(spec["tts"], apath, rate="-15%")
+                    generate_speech(spec["tts"], apath, rate=spec.get("rate", "+0%"))
                     break
                 except Exception as e:
                     print(f"    TTS attempt {attempt+1} failed: {e}")
