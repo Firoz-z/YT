@@ -157,6 +157,28 @@ def _make_hook_frame(word_data: dict, w: int, h: int) -> Image.Image:
     return img
 
 
+def _make_example_frame(word_data: dict, w: int, h: int,
+                         bg_image: Image.Image | None = None) -> Image.Image:
+    scale  = w / 1080
+    img    = _make_bg(w, h, bg_image)
+    draw   = ImageDraw.Draw(img)
+    _draw_brand(draw, w, h)
+
+    f_word  = _load_font("bold",    int(80 * scale))
+    f_label = _load_font("regular", int(44 * scale))
+    f_ex    = _load_font("italic",  int(46 * scale))
+
+    y = int(h * 0.12)
+    y = _draw_centered(draw, word_data["word"].upper(), f_word, WORD_COLOR, y, w) + int(32 * scale)
+    y = _draw_centered(draw, "Example", f_label, POS_COLOR, y, w) + int(12 * scale)
+    draw.line([(w // 4, y + 8), (3 * w // 4, y + 8)], fill=(55, 55, 75), width=2)
+    y += int(28 * scale) + int(20 * scale)
+    example = word_data.get("example", "")
+    if example:
+        _draw_wrapped(draw, f'"{example}"', f_ex, DEFINITION_COLOR, y, w)
+    return img
+
+
 def _make_synonyms_frame(word_data: dict, w: int, h: int,
                           bg_image: Image.Image | None = None) -> Image.Image:
     scale  = w / 1080
@@ -355,6 +377,14 @@ def create_short(word_data: dict, pron_audio: str,
          "tts":   (f"{pos}.  " if pos else "") + defn + "."},
     ]
     img_slot += 1
+
+    example = word_data.get("example", "")
+    if example:
+        specs.append({
+            "frame": _make_example_frame(word_data, WIDTH, HEIGHT, img(img_slot)),
+            "tts":   f"For example.  {example}",
+        })
+        img_slot += 1
 
     if syns:
         specs.append({

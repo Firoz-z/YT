@@ -423,10 +423,15 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     })
     img_slot += 1
 
-    # Scene 4 — example 1
-    # Scene 4 & 5 — examples removed (Wordnik API key pending, add back in ~1 week)
+    # Scene 4 — example (Groq-generated)
+    if wd.get("example"):
+        specs.append({
+            "frame": frame_example(wd, wd["example"], "Example", _img(images, img_slot)),
+            "tts":   f"For example.  {wd['example']}",
+        })
+        img_slot += 1
 
-    # Scene 6 — synonyms
+    # Scene 5 — synonyms
     if syns:
         specs.append({
             "frame": frame_synonyms(wd, syns, _img(images, img_slot)),
