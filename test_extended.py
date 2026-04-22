@@ -422,7 +422,7 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     specs.append({
         "frame": frame_definition(wd, _img(images, img_slot)),
         "tts":   def_text,
-        "rate":  "+50%",
+        "rate":  "+25%",
     })
     img_slot += 1
 
@@ -431,7 +431,7 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
         specs.append({
             "frame": frame_example(wd, wd["example"], "Example", _img(images, img_slot)),
             "tts":   f"For example.  {wd['example']}",
-            "rate":  "+50%",
+            "rate":  "+25%",
         })
         img_slot += 1
 
@@ -448,14 +448,14 @@ def build_scene_specs(wd: dict, pron_path: str, has_pron: bool, images: list) ->
     specs.append({
         "frame": frame_tip(wd, tip, _img(images, img_slot)),
         "tts":   f"Memory tip.  {tip}",
-        "rate":  "+50%",
+        "rate":  "+25%",
     })
 
     # Scene 7 — recap
     specs.append({
         "frame": frame_phonetic(wd),
         "tts":   f"{word}.",
-        "rate":  "+50%",
+        "rate":  "+25%",
     })
 
     return specs

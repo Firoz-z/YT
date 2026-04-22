@@ -377,7 +377,7 @@ def create_short(word_data: dict, pron_audio: str,
         {"frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True,
                               show_definition=True, bg_image=img(img_slot)),
          "tts":   (f"{pos}.  " if pos else "") + defn + ".",
-         "rate":  "+50%"},
+         "rate":  "+25%"},
     ]
     img_slot += 1
 
@@ -386,7 +386,7 @@ def create_short(word_data: dict, pron_audio: str,
         specs.append({
             "frame": _make_example_frame(word_data, WIDTH, HEIGHT, img(img_slot)),
             "tts":   f"For example.  {example}",
-            "rate":  "+50%",
+            "rate":  "+25%",
         })
         img_slot += 1
 
@@ -401,12 +401,12 @@ def create_short(word_data: dict, pron_audio: str,
     specs.append({
         "frame": _make_tip_frame(word_data, tip, WIDTH, HEIGHT, img(img_slot)),
         "tts":   f"Memory tip.  {tip}",
-        "rate":  "+50%",
+        "rate":  "+25%",
     })
     specs.append({
         "frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True),
         "tts":   f"{word}.",
-        "rate":  "+50%",
+        "rate":  "+25%",
     })
 
     # Render each scene as its own clip (frame + audio married together),
