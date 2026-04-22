@@ -6,7 +6,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 from config import *
 from tts import generate_speech
 
-AUDIO_PADDING = 0.4   # seconds of visual hold after each audio clip
+AUDIO_PADDING = 0.8   # seconds of visual hold after each audio clip
 
 
 # ---------- font loading ----------

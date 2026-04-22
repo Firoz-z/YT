@@ -30,7 +30,7 @@ TEST_WORD   = sys.argv[1] if len(sys.argv) > 1 else "ephemeral"
 OUTPUT_FILE = os.path.join(OUTPUT_DIR, "extended_preview.mp4")
 PREFIX      = "ext"
 
-PADDING     = 0.4   # seconds of visual hold after each audio clip ends
+PADDING     = 0.8   # seconds of visual hold after each audio clip ends
 
 # ── colors ─────────────────────────────────────────────────────────────────
 WHITE   = (255, 255, 255)
