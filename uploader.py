@@ -62,28 +62,18 @@ def _insert(yt, video_path: str, title: str, description: str, tags: list) -> st
     return response["id"]
 
 
-def upload_short_only(short_path: str, word_data: dict,
-                      thumbnail_path: str = "") -> str:
+def upload_short_only(short_path: str, word_data: dict) -> str:
     """Upload only the Short. Returns video ID."""
     word        = word_data["word"]
     base_tags   = YT_TAGS + [word, f"how to pronounce {word}", f"{word} pronunciation"]
     description = _build_description(word_data)
     yt          = _get_client()
-    video_id = _insert(
+    return _insert(
         yt, short_path,
         title       = f"How to Pronounce {word.upper()} | Meaning & Definition #shorts",
         description = description + "\n\n#pronunciation #english #vocabulary #learnEnglish #shorts",
         tags        = base_tags + ["shorts"],
     )
-    if thumbnail_path and os.path.exists(thumbnail_path):
-        try:
-            yt.thumbnails().set(
-                videoId    = video_id,
-                media_body = MediaFileUpload(thumbnail_path, mimetype="image/jpeg"),
-            ).execute()
-        except Exception as e:
-            print(f"  thumbnail upload failed (channel may need verification): {e}")
-    return video_id
 
 
 def upload_both(short_path: str, video_path: str, word_data: dict) -> dict:

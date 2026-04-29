@@ -134,9 +134,16 @@ def _make_frame(word_data: dict, w: int, h: int,
     return img
 
 
-def _make_hook_frame(word_data: dict, w: int, h: int) -> Image.Image:
+def _make_hook_frame(word_data: dict, w: int, h: int,
+                     bg_image: Image.Image | None = None) -> Image.Image:
     scale  = w / 1080
-    img    = _make_bg(w, h)
+    # First frame is the effective Shorts thumbnail — use Pexels image with light overlay
+    if bg_image is not None:
+        tmp  = bg_image.resize((w, h), Image.LANCZOS)
+        dark = Image.new("RGB", (w, h), (0, 0, 0))
+        img  = Image.blend(tmp, dark, alpha=0.45)
+    else:
+        img = _make_bg(w, h)
     draw   = ImageDraw.Draw(img)
     _draw_brand(draw, w, h)
 
@@ -309,7 +316,7 @@ def _concat_clips(clips: list, output: str) -> None:
     subprocess.run([
         "ffmpeg", "-y",
         "-f", "concat", "-safe", "0", "-i", lst,
-        "-c", "copy", "-movflags", "+faststart",
+        "-c", "copy", "-t", str(MAX_SHORT_SECS), "-movflags", "+faststart",
         output,
     ], check=True, capture_output=True)
     os.remove(lst)
@@ -349,63 +356,15 @@ def _render_scenes(scenes: list, audio: str, w: int, h: int,
         os.remove(concat)
 
 
-THUMBNAIL_W = 1280
-THUMBNAIL_H = 720
+MAX_SHORT_SECS = 57   # YouTube Shorts must be ≤60 s; 3 s buffer for safety
+
+_TTS_WPS = {"+50%": 3.8, "+25%": 3.1, "+0%": 2.5, "-15%": 2.1}
 
 
-def _fill_crop(src: Image.Image, tw: int, th: int) -> Image.Image:
-    """Resize + center-crop src to exactly tw × th."""
-    iw, ih = src.size
-    scale  = max(tw / iw, th / ih)
-    nw, nh = int(iw * scale), int(ih * scale)
-    img    = src.resize((nw, nh), Image.LANCZOS)
-    left   = (nw - tw) // 2
-    top    = (nh - th) // 2
-    return img.crop((left, top, left + tw, top + th))
-
-
-def create_thumbnail(word_data: dict, pexels_image: Image.Image | None,
-                     output_path: str) -> str:
-    """Generate a 1280×720 JPEG thumbnail: Pexels image bg + bold word text."""
-    w, h = THUMBNAIL_W, THUMBNAIL_H
-
-    if pexels_image:
-        bg = _fill_crop(pexels_image, w, h)
-        overlay = Image.new("RGB", (w, h), (0, 0, 0))
-        bg = Image.blend(bg, overlay, alpha=0.40)
-    else:
-        bg = Image.new("RGB", (w, h), BG_TOP)
-
-    draw = ImageDraw.Draw(bg)
-    word = word_data["word"].upper()
-
-    # Start large, shrink until text fits within 88% of width
-    font_size = int(h * 0.38)
-    f_word = _load_font("bold", font_size)
-    while font_size > 60:
-        bx = f_word.getbbox(word)
-        if bx[2] - bx[0] <= int(w * 0.88):
-            break
-        font_size -= 8
-        f_word = _load_font("bold", font_size)
-
-    bx     = f_word.getbbox(word)
-    text_w = bx[2] - bx[0]
-    text_h = bx[3] - bx[1]
-    x      = (w - text_w) // 2
-    y      = (h - text_h) // 2
-
-    shadow = max(4, font_size // 18)
-    draw.text((x + shadow, y + shadow), word, font=f_word, fill=(0, 0, 0))
-    draw.text((x, y), word, font=f_word, fill=WORD_COLOR)
-
-    f_brand = _load_font("regular", 28)
-    bw      = f_brand.getbbox(YT_CHANNEL_NAME)
-    draw.text((w - (bw[2] - bw[0]) - 24, h - 44),
-              YT_CHANNEL_NAME, font=f_brand, fill=BRAND_COLOR)
-
-    bg.save(output_path, "JPEG", quality=95)
-    return output_path
+def _est_duration(text: str, rate: str) -> float:
+    """Estimate scene duration in seconds from TTS text + padding."""
+    wps = _TTS_WPS.get(rate, 2.5)
+    return max(0.5, len(text.split()) / wps) + AUDIO_PADDING
 
 
 # ---------- public API ----------
@@ -424,49 +383,60 @@ def create_short(word_data: dict, pron_audio: str,
     def img(i):
         return images[i] if i < len(images) else (images[-1] if images else None)
 
-    img_slot = 0
+    # Required scenes — hook frame uses first Pexels image (YouTube picks this as thumbnail)
+    hook_tts  = f"Do you know what {word} means?"
+    defn_tts  = (f"{pos}.  " if pos else "") + defn + "."
     specs = [
-        {"frame": _make_hook_frame(word_data, WIDTH, HEIGHT),
-         "tts":   f"Do you know what {word} means?",
+        {"frame": _make_hook_frame(word_data, WIDTH, HEIGHT, bg_image=img(0)),
+         "tts":   hook_tts,
          "rate":  "+50%"},
         {"frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True),
          "audio": pron_audio if pron_audio and os.path.exists(pron_audio) else None,
          "tts":   f"{word}.",
          "rate":  "+0%"},
         {"frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True,
-                              show_definition=True, bg_image=img(img_slot)),
-         "tts":   (f"{pos}.  " if pos else "") + defn + ".",
+                              show_definition=True, bg_image=img(0)),
+         "tts":   defn_tts,
          "rate":  "+25%"},
     ]
-    img_slot += 1
+
+    # Optional scenes — add in priority order while time budget allows
+    budget = MAX_SHORT_SECS - sum(_est_duration(s["tts"], s.get("rate", "+0%")) for s in specs)
+    img_slot = 1
 
     example = word_data.get("example", "")
-    if example:
-        specs.append({
+    for candidate in [
+        (example, lambda: {
             "frame": _make_example_frame(word_data, WIDTH, HEIGHT, img(img_slot)),
             "tts":   f"For example.  {example}",
             "rate":  "+25%",
-        })
-        img_slot += 1
-
-    if syns:
-        specs.append({
+        }),
+        (syns, lambda: {
             "frame": _make_synonyms_frame(word_data, WIDTH, HEIGHT, img(img_slot)),
             "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
             "rate":  "+0%",
-        })
+        }),
+        (True, lambda: {
+            "frame": _make_tip_frame(word_data, tip, WIDTH, HEIGHT, img(img_slot)),
+            "tts":   f"Memory tip.  {tip}",
+            "rate":  "+25%",
+        }),
+        (True, lambda: {
+            "frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True),
+            "tts":   f"{word}.",
+            "rate":  "+25%",
+        }),
+    ]:
+        condition, build = candidate
+        if not condition:
+            continue
+        scene = build()
+        cost  = _est_duration(scene["tts"], scene.get("rate", "+0%"))
+        if cost > budget:
+            break
+        specs.append(scene)
+        budget -= cost
         img_slot += 1
-
-    specs.append({
-        "frame": _make_tip_frame(word_data, tip, WIDTH, HEIGHT, img(img_slot)),
-        "tts":   f"Memory tip.  {tip}",
-        "rate":  "+25%",
-    })
-    specs.append({
-        "frame": _make_frame(word_data, WIDTH, HEIGHT, show_phonetic=True),
-        "tts":   f"{word}.",
-        "rate":  "+25%",
-    })
 
     # Render each scene as its own clip (frame + audio married together),
     # then concatenate — avoids MP3 encoder-delay drift across scenes.
