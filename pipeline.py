@@ -5,7 +5,7 @@ import random
 from datetime import date, datetime, timezone
 
 from word_fetcher import fetch_word_data, download_audio
-from video_builder import create_short
+from video_builder import create_short, create_thumbnail
 from image_fetcher import fetch_word_images
 from llm import enrich_word_data
 from uploader import upload_short_only
@@ -73,13 +73,19 @@ def run(slot: int = 0) -> None:
     short_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_s{slot}_short.mp4")
     create_short(word_data, pron_arg, short_path, word_images=word_images)
 
+    # 4b — generate thumbnail (Pexels image bg + bold word text, 1280×720)
+    thumb_path = os.path.join(TEMP_DIR, f"thumb_{slot}.jpg")
+    create_thumbnail(word_data, word_images[0] if word_images else None, thumb_path)
+
     # 5 — upload
-    short_id = upload_short_only(short_path, word_data)
+    short_id = upload_short_only(short_path, word_data, thumbnail_path=thumb_path)
     print(f"  short  → https://youtube.com/shorts/{short_id}")
 
     # cleanup
     if os.path.exists(pron_path):
         os.remove(pron_path)
+    if os.path.exists(thumb_path):
+        os.remove(thumb_path)
 
 
 def _slot_from_hour() -> int:

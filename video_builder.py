@@ -349,6 +349,65 @@ def _render_scenes(scenes: list, audio: str, w: int, h: int,
         os.remove(concat)
 
 
+THUMBNAIL_W = 1280
+THUMBNAIL_H = 720
+
+
+def _fill_crop(src: Image.Image, tw: int, th: int) -> Image.Image:
+    """Resize + center-crop src to exactly tw × th."""
+    iw, ih = src.size
+    scale  = max(tw / iw, th / ih)
+    nw, nh = int(iw * scale), int(ih * scale)
+    img    = src.resize((nw, nh), Image.LANCZOS)
+    left   = (nw - tw) // 2
+    top    = (nh - th) // 2
+    return img.crop((left, top, left + tw, top + th))
+
+
+def create_thumbnail(word_data: dict, pexels_image: Image.Image | None,
+                     output_path: str) -> str:
+    """Generate a 1280×720 JPEG thumbnail: Pexels image bg + bold word text."""
+    w, h = THUMBNAIL_W, THUMBNAIL_H
+
+    if pexels_image:
+        bg = _fill_crop(pexels_image, w, h)
+        overlay = Image.new("RGB", (w, h), (0, 0, 0))
+        bg = Image.blend(bg, overlay, alpha=0.40)
+    else:
+        bg = Image.new("RGB", (w, h), BG_TOP)
+
+    draw = ImageDraw.Draw(bg)
+    word = word_data["word"].upper()
+
+    # Start large, shrink until text fits within 88% of width
+    font_size = int(h * 0.38)
+    f_word = _load_font("bold", font_size)
+    while font_size > 60:
+        bx = f_word.getbbox(word)
+        if bx[2] - bx[0] <= int(w * 0.88):
+            break
+        font_size -= 8
+        f_word = _load_font("bold", font_size)
+
+    bx     = f_word.getbbox(word)
+    text_w = bx[2] - bx[0]
+    text_h = bx[3] - bx[1]
+    x      = (w - text_w) // 2
+    y      = (h - text_h) // 2
+
+    shadow = max(4, font_size // 18)
+    draw.text((x + shadow, y + shadow), word, font=f_word, fill=(0, 0, 0))
+    draw.text((x, y), word, font=f_word, fill=WORD_COLOR)
+
+    f_brand = _load_font("regular", 28)
+    bw      = f_brand.getbbox(YT_CHANNEL_NAME)
+    draw.text((w - (bw[2] - bw[0]) - 24, h - 44),
+              YT_CHANNEL_NAME, font=f_brand, fill=BRAND_COLOR)
+
+    bg.save(output_path, "JPEG", quality=95)
+    return output_path
+
+
 # ---------- public API ----------
 
 def create_short(word_data: dict, pron_audio: str,
