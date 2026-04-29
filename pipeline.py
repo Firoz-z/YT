@@ -12,6 +12,15 @@ from uploader import upload_short_only
 from config import TEMP_DIR, OUTPUT_DIR
 
 VIDEOS_PER_DAY = 3
+WORD_LOG       = "uploaded_words.md"
+
+
+def _log_word(word: str) -> None:
+    if not os.path.exists(WORD_LOG):
+        with open(WORD_LOG, "w") as f:
+            f.write("# Uploaded Words\n\n")
+    with open(WORD_LOG, "a") as f:
+        f.write(f"{word}\n")
 
 
 def _get_word(slot: int) -> str:
@@ -76,6 +85,9 @@ def run(slot: int = 0) -> None:
     # 5 — upload
     short_id = upload_short_only(short_path, word_data)
     print(f"  short  → https://youtube.com/shorts/{short_id}")
+
+    # 6 — log word to repo file (committed back by the workflow)
+    _log_word(word)
 
     # cleanup
     if os.path.exists(pron_path):
