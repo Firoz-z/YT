@@ -19,6 +19,15 @@ def _get_client():
     return build("youtube", "v3", credentials=creds)
 
 
+def _build_title(word_data: dict, is_short: bool = True) -> str:
+    """Title format: Rose(/ˈroʊz/) | English Word of the Day #shorts"""
+    word     = word_data.get("word", "").capitalize()
+    phonetic = word_data.get("phonetic", "")
+    head     = f"{word}({phonetic})" if phonetic else word
+    suffix   = " #shorts" if is_short else ""
+    return f"{head} | English Word of the Day{suffix}"
+
+
 def _build_description(word_data: dict) -> str:
     word    = word_data["word"]
     phonetic = word_data.get("phonetic", "")
@@ -70,7 +79,7 @@ def upload_short_only(short_path: str, word_data: dict) -> str:
     yt          = _get_client()
     return _insert(
         yt, short_path,
-        title       = f"How to Pronounce {word.upper()} | Meaning & Definition #shorts",
+        title       = _build_title(word_data, is_short=True),
         description = description + "\n\n#pronunciation #english #vocabulary #learnEnglish #shorts",
         tags        = base_tags + ["shorts"],
     )
@@ -87,14 +96,14 @@ def upload_both(short_path: str, video_path: str, word_data: dict) -> dict:
 
     short_id = _insert(
         yt, short_path,
-        title       = f"How to Pronounce {word.upper()} | Meaning & Definition #shorts",
+        title       = _build_title(word_data, is_short=True),
         description = description + "\n\n#pronunciation #english #vocabulary #learnEnglish #shorts",
         tags        = base_tags + ["shorts"],
     )
 
     video_id = _insert(
         yt, video_path,
-        title       = f"How to Pronounce {word.upper()} | Meaning & Definition",
+        title       = _build_title(word_data, is_short=False),
         description = description + "\n\n#pronunciation #english #vocabulary #learnEnglish",
         tags        = base_tags,
     )

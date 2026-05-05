@@ -9,3 +9,10 @@ token.json
 *.mp4
 *.mp3
 *.png
+
+# Keep background music tracks committed
+!music/*.mp3
+!music/*.m4a
+!music/*.wav
+!music/*.ogg
+!music/*.aac
