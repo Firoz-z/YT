@@ -2,14 +2,18 @@ name: Daily Word Video
 
 on:
   schedule:
-    - cron: "0 8 * * *"    # slot 0 — fires at 8 AM, uploads randomly within 8-9 AM UTC
-    - cron: "0 14 * * *"   # slot 1 — fires at 2 PM, uploads randomly within 2-3 PM UTC
-    - cron: "0 19 * * *"   # slot 2 — fires at 7 PM, uploads randomly within 7-8 PM UTC
+    - cron: "0 8 * * *"    # slot 0 — 8 AM UTC  (Asia/India morning, UK breakfast)
+    - cron: "0 14 * * *"   # slot 1 — 2 PM UTC  (India evening peak, UK afternoon)
+    - cron: "0 19 * * *"   # slot 2 — 7 PM UTC  (UK prime, US East working hours)
+    - cron: "0 23 * * *"   # slot 3 — 11 PM UTC (US East evening peak — biggest English-audience window)
   workflow_dispatch:        # manual trigger (skips random sleep)
 
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # Needed so the bot can commit uploads.md back to the repo
+    permissions:
+      contents: write
 
     steps:
       - name: Random delay (0–59 min) — skipped on manual runs
@@ -40,3 +44,18 @@ jobs:
           PEXELS_API_KEY:        ${{ secrets.PEXELS_API_KEY }}
           GROQ_API_KEY:          ${{ secrets.GROQ_API_KEY }}
         run: python pipeline.py
+
+      - name: Commit upload history
+        # Run even if the pipeline failed — uploads.md only changes when
+        # an upload actually succeeded, so committing is always safe.
+        if: always()
+        run: |
+          if [ -f uploads.md ] && ! git diff --quiet uploads.md; then
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add uploads.md
+            git commit -m "Log upload: $(date -u +%Y-%m-%d) slot ${{ github.run_id }}"
+            git push
+          else
+            echo "uploads.md unchanged, nothing to commit"
+          fi
