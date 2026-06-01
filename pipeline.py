@@ -2,7 +2,7 @@
 import os
 import sys
 import random
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from word_fetcher import fetch_word_data, download_audio
 from video_builder import create_short
@@ -11,7 +11,8 @@ from llm import enrich_word_data
 from uploader import upload_short_only
 from config import TEMP_DIR, OUTPUT_DIR
 
-VIDEOS_PER_DAY = 4
+VIDEOS_PER_DAY      = 4
+DEDUPE_WINDOW_DAYS  = 365   # words can repeat after this — perpetual channel via spaced repetition
 
 UPLOAD_LOG = "uploads.md"
 UPLOAD_LOG_HEADER = (
@@ -47,12 +48,16 @@ def _log_upload(word_data: dict, video_id: str, slot: int) -> None:
 
 
 def _already_uploaded() -> set:
-    """Return the set of words already published, parsed from uploads.md.
-    Used to skip duplicates when two runs happen in the same slot window
-    (manual workflow_dispatch + the scheduled cron, or a retried run, etc.)."""
+    """Return the set of words uploaded within the last DEDUPE_WINDOW_DAYS days.
+
+    Older entries are intentionally ignored so words cycle back roughly yearly
+    — this turns the channel into a perpetual loop, and the gap doubles as
+    spaced repetition for learners. Within the window we still hard-block
+    duplicates (covers manual reruns, schedule collisions, etc.)."""
     path = os.path.join(os.path.dirname(__file__), UPLOAD_LOG)
     if not os.path.exists(path):
         return set()
+    cutoff = date.today() - timedelta(days=DEDUPE_WINDOW_DAYS)
     used = set()
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -64,6 +69,12 @@ def _already_uploaded() -> set:
             word_cell = parts[3]
             if not (len(date_cell) >= 4 and date_cell[:4].isdigit()):
                 continue   # skip header / separator rows
+            try:
+                upload_date = date.fromisoformat(date_cell)
+            except ValueError:
+                continue
+            if upload_date < cutoff:
+                continue   # outside the window — eligible to repeat
             if word_cell:
                 used.add(word_cell.lower())
     return used
