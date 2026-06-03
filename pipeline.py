@@ -5,10 +5,10 @@ import random
 from datetime import date, datetime, timedelta, timezone
 
 from word_fetcher import fetch_word_data, download_audio
-from video_builder import create_short
+from video_builder import create_short, create_long_video
 from image_fetcher import fetch_word_images
 from llm import enrich_word_data
-from uploader import upload_short_only
+from uploader import upload_both
 from config import TEMP_DIR, OUTPUT_DIR
 
 VIDEOS_PER_DAY      = 4
@@ -19,12 +19,12 @@ UPLOAD_LOG_HEADER = (
     "# Upload History\n\n"
     "Every published Short, in chronological order. Appended automatically\n"
     "by the pipeline after each successful upload.\n\n"
-    "| Date | Slot | Word | Phonetic | POS | Definition | Video |\n"
-    "|------|------|------|----------|-----|------------|-------|\n"
+    "| Date | Slot | Word | Phonetic | POS | Definition | Short | Video |\n"
+    "|------|------|------|----------|-----|------------|-------|-------|\n"
 )
 
 
-def _log_upload(word_data: dict, video_id: str, slot: int) -> None:
+def _log_upload(word_data: dict, short_id: str, video_id: str, slot: int) -> None:
     """Append a row to uploads.md so we have a permanent history of what
     was published when. The GitHub Actions workflow commits this file
     back to the repo after the pipeline succeeds."""
@@ -39,9 +39,10 @@ def _log_upload(word_data: dict, video_id: str, slot: int) -> None:
     defn     = (word_data.get("definition", "") or "")
     # Markdown table cells can't contain raw pipes — escape them
     defn     = defn.replace("|", "\\|")
-    url      = f"https://youtube.com/shorts/{video_id}"
+    short_url = f"https://youtube.com/shorts/{short_id}"
+    video_url = f"https://youtube.com/watch?v={video_id}"
     row = (f"| {today} | {slot} | {word} | {phonetic} | {pos} | "
-           f"{defn} | [link]({url}) |\n")
+           f"{defn} | [short]({short_url}) | [video]({video_url}) |\n")
     with open(path, "a", encoding="utf-8") as f:
         f.write(row)
     print(f"  history → {UPLOAD_LOG}")
@@ -142,29 +143,37 @@ def run(slot: int = 0) -> None:
     print(f"  definition : {word_data['definition'][:80]}...")
     print(f"  synonyms   : {word_data.get('synonyms', [])}")
 
-    # 2 — pronunciation audio
+    # 3 — pronunciation audio
     pron_path = os.path.join(TEMP_DIR, f"pron_{slot}.mp3")
     has_pron  = False
     if word_data["audio_url"]:
         has_pron = download_audio(word_data["audio_url"], pron_path)
     pron_arg = pron_path if has_pron else ""
 
-    # 3 — background images (Pexels, definition-keyword search)
+    # 4 — background images (Pexels, definition-keyword search)
     word_images = fetch_word_images(word_data, count=5)
     print(f"  images     : {len(word_images)} fetched")
 
     today = date.today().isoformat()
 
-    # 4 — build Short (per-scene audio + sync, hook + definition + synonyms + tip)
+    # 5 — build Short (vertical 9:16, hook → definition → synonyms → tip)
     short_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_s{slot}_short.mp4")
     create_short(word_data, pron_arg, short_path, word_images=word_images)
 
-    # 5 — upload
-    short_id = upload_short_only(short_path, word_data)
-    print(f"  short  → https://youtube.com/shorts/{short_id}")
+    # 6 — build Long video (horizontal 16:9, intro → phonetic → definition → example → tip)
+    long_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_s{slot}_long.mp4")
+    create_long_video(word_data, pron_arg, long_path, word_images=word_images)
 
-    # 6 — append to upload history (committed back by the workflow)
-    _log_upload(word_data, short_id, slot)
+    # 7 — upload both; add long video to playlist if configured
+    playlist_id = os.environ.get("YOUTUBE_PLAYLIST_ID", "")
+    ids = upload_both(short_path, long_path, word_data, playlist_id=playlist_id)
+    short_id = ids["short_id"]
+    video_id = ids["video_id"]
+    print(f"  short  → https://youtube.com/shorts/{short_id}")
+    print(f"  video  → https://youtube.com/watch?v={video_id}")
+
+    # 8 — append to upload history (committed back by the workflow)
+    _log_upload(word_data, short_id, video_id, slot)
 
     # cleanup
     if os.path.exists(pron_path):

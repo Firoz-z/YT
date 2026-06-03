@@ -13,23 +13,26 @@ def _get_client():
         token_uri="https://oauth2.googleapis.com/token",
         client_id=os.environ["YOUTUBE_CLIENT_ID"],
         client_secret=os.environ["YOUTUBE_CLIENT_SECRET"],
-        scopes=["https://www.googleapis.com/auth/youtube.upload"],
+        scopes=["https://www.googleapis.com/auth/youtube.upload",
+                "https://www.googleapis.com/auth/youtube"],
     )
     creds.refresh(Request())
     return build("youtube", "v3", credentials=creds)
 
 
 def _build_title(word_data: dict, is_short: bool = True) -> str:
-    """Title format: Rose(/ˈroʊz/) | English Word of the Day #shorts"""
+    """Short title: Rose(/ˈroʊz/) | English Word of the Day #shorts
+    Long title:  Let's learn the word: Rose"""
     word     = word_data.get("word", "").capitalize()
     phonetic = word_data.get("phonetic", "")
-    head     = f"{word}({phonetic})" if phonetic else word
-    suffix   = " #shorts" if is_short else ""
-    return f"{head} | English Word of the Day{suffix}"
+    if not is_short:
+        return f"Let's learn the word: {word}"
+    head = f"{word}({phonetic})" if phonetic else word
+    return f"{head} | English Word of the Day #shorts"
 
 
 def _build_description(word_data: dict) -> str:
-    word    = word_data["word"]
+    word     = word_data["word"]
     phonetic = word_data.get("phonetic", "")
     pos      = word_data.get("part_of_speech", "")
     defn     = word_data["definition"]
@@ -71,6 +74,24 @@ def _insert(yt, video_path: str, title: str, description: str, tags: list) -> st
     return response["id"]
 
 
+def _add_to_playlist(yt, video_id: str, playlist_id: str) -> None:
+    """Insert a video into a playlist. Silently skips if playlist_id is empty."""
+    if not playlist_id:
+        return
+    yt.playlistItems().insert(
+        part="snippet",
+        body={
+            "snippet": {
+                "playlistId": playlist_id,
+                "resourceId": {
+                    "kind":    "youtube#video",
+                    "videoId": video_id,
+                },
+            }
+        },
+    ).execute()
+
+
 def upload_short_only(short_path: str, word_data: dict) -> str:
     """Upload only the Short. Returns video ID."""
     word        = word_data["word"]
@@ -85,11 +106,12 @@ def upload_short_only(short_path: str, word_data: dict) -> str:
     )
 
 
-def upload_both(short_path: str, video_path: str, word_data: dict) -> dict:
-    """Upload the Short and the long video separately.
-    Returns dict with 'short_id' and 'video_id'."""
-    word      = word_data["word"]
-    base_tags = YT_TAGS + [word, f"how to pronounce {word}", f"{word} pronunciation"]
+def upload_both(short_path: str, video_path: str, word_data: dict,
+                playlist_id: str = "") -> dict:
+    """Upload the Short and the long video. Adds long video to playlist if
+    playlist_id is provided. Returns dict with 'short_id' and 'video_id'."""
+    word        = word_data["word"]
+    base_tags   = YT_TAGS + [word, f"how to pronounce {word}", f"{word} pronunciation"]
     description = _build_description(word_data)
 
     yt = _get_client()
@@ -107,5 +129,7 @@ def upload_both(short_path: str, video_path: str, word_data: dict) -> dict:
         description = description + "\n\n#pronunciation #english #vocabulary #learnEnglish",
         tags        = base_tags,
     )
+
+    _add_to_playlist(yt, video_id, playlist_id)
 
     return {"short_id": short_id, "video_id": video_id}

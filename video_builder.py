@@ -161,6 +161,28 @@ def _make_hook_frame(word_data: dict, w: int, h: int) -> Image.Image:
     y = _draw_centered(draw, "Do you know what", f_hook, DEFINITION_COLOR, y, w) + gap
     y = _draw_centered(draw, word,                f_word, WORD_COLOR,       y, w) + gap
     _draw_centered(draw,     "means?",            f_hook, DEFINITION_COLOR, y, w)
+
+
+def _make_long_intro_frame(word_data: dict, w: int, h: int) -> Image.Image:
+    """'Let's learn the word:' / WORD intro for 16:9 long video."""
+    scale  = w / 1080
+    img    = _make_bg(w, h)
+    draw   = ImageDraw.Draw(img)
+    _draw_brand(draw, w, h)
+
+    f_sub  = _load_font("regular", int(52 * scale))
+    f_word = _load_font("bold",    int(130 * scale))
+    word   = word_data["word"].upper()
+
+    h_sub  = f_sub.getbbox("Let's learn the word:")[3]
+    h_mid  = f_word.getbbox(word)[3]
+    gap    = int(28 * scale)
+    total  = h_sub + gap + h_mid
+    y      = (h - total) // 2
+
+    y = _draw_centered(draw, "Let's learn the word:", f_sub,  DEFINITION_COLOR, y, w) + gap
+    _draw_centered(draw,     word,                    f_word, WORD_COLOR,       y, w)
+    return img
     return img
 
 
@@ -494,28 +516,99 @@ def create_short(word_data: dict, pron_audio: str,
 
 
 def create_long_video(word_data: dict, pron_audio: str,
-                      narration_audio: str, output_path: str,
-                      word_image=None) -> None:
+                      output_path: str, word_images: list = None) -> None:
+    """Build a 16:9 long-form video: intro → phonetic → definition → example
+    → synonyms → memory tip → outro. Each scene gets its own TTS clip."""
     os.makedirs(TEMP_DIR, exist_ok=True)
-    combined = os.path.join(TEMP_DIR, "long_audio.mp3")
-    _concat_audio([pron_audio, narration_audio], combined)
 
-    scenes_raw = [
-        ({"word_data": word_data},                                                                          LONG_SCENE1_DUR),
-        ({"word_data": word_data, "show_phonetic": True},                                                   LONG_SCENE2_DUR),
-        ({"word_data": word_data, "show_phonetic": True, "show_definition": True,
-          "bg_image": word_image},                                                                          LONG_SCENE3_DUR),
-        ({"word_data": word_data, "show_phonetic": True, "show_definition": True,
-          "show_example": True, "bg_image": word_image},                                                   LONG_SCENE4_DUR),
+    W, H   = LONG_WIDTH, LONG_HEIGHT
+    word   = word_data["word"]
+    pos    = word_data.get("part_of_speech", "")
+    defn   = word_data["definition"]
+    syns   = word_data.get("synonyms", [])
+    tip    = word_data.get("memory_tip") or _make_tip_text(word_data)
+    images = word_images or []
+
+    def img(i):
+        return images[i] if i < len(images) else (images[-1] if images else None)
+
+    img_slot = 0
+    specs = [
+        # 1 — intro hook
+        {"frame": _make_long_intro_frame(word_data, W, H),
+         "tts":   f"Let's learn the word: {word}.",
+         "rate":  "+0%"},
+        # 2 — phonetic + real pronunciation audio
+        {"frame": _make_frame(word_data, W, H, show_phonetic=True),
+         "audio": pron_audio if pron_audio and os.path.exists(pron_audio) else None,
+         "tts":   f"{word}.",
+         "rate":  "+0%"},
+        # 3 — definition
+        {"frame": _make_frame(word_data, W, H, show_phonetic=True,
+                              show_definition=True, bg_image=img(img_slot)),
+         "tts":   (f"{pos}.  " if pos else "") + defn + ".",
+         "rate":  "+10%"},
     ]
-    scenes = [
-        (_make_frame(kw["word_data"], LONG_WIDTH, LONG_HEIGHT,
-                     show_phonetic=kw.get("show_phonetic", False),
-                     show_definition=kw.get("show_definition", False),
-                     show_example=kw.get("show_example", False),
-                     bg_image=kw.get("bg_image")), dur)
-        for kw, dur in scenes_raw
-    ]
-    _render_scenes(scenes, combined, LONG_WIDTH, LONG_HEIGHT, output_path, "long")
-    if os.path.exists(combined):
-        os.remove(combined)
+    img_slot += 1
+
+    example = word_data.get("example", "")
+    if example:
+        specs.append({
+            "frame": _make_example_frame(word_data, W, H, img(img_slot)),
+            "tts":   f"For example.  {example}",
+            "rate":  "+10%",
+        })
+        img_slot += 1
+
+    if syns:
+        specs.append({
+            "frame": _make_synonyms_frame(word_data, W, H, img(img_slot)),
+            "tts":   f"Synonyms for {word}:  {',  '.join(syns[:4])}.",
+            "rate":  "+0%",
+        })
+        img_slot += 1
+
+    specs.append({
+        "frame": _make_tip_frame(word_data, tip, W, H, img(img_slot)),
+        "tts":   f"Memory tip.  {tip}",
+        "rate":  "+10%",
+    })
+    # outro — repeat pronunciation once more
+    specs.append({
+        "frame": _make_frame(word_data, W, H, show_phonetic=True),
+        "audio": pron_audio if pron_audio and os.path.exists(pron_audio) else None,
+        "tts":   f"{word}.",
+        "rate":  "+0%",
+    })
+
+    clip_paths = []
+    for i, spec in enumerate(specs):
+        pre = spec.get("audio")
+        if pre and os.path.exists(pre):
+            apath, owned = pre, False
+        else:
+            apath = os.path.join(TEMP_DIR, f"long_a_{i}.mp3")
+            _tts_with_retry(spec["tts"], apath, rate=spec.get("rate", "+0%"))
+            owned = True
+
+        dur  = get_audio_duration(apath) + AUDIO_PADDING
+        clip = os.path.join(TEMP_DIR, f"long_clip_{i}.mp4")
+        _render_one_scene(spec["frame"], apath, dur, clip, W, H)
+        clip_paths.append(clip)
+
+        if owned and os.path.exists(apath):
+            os.remove(apath)
+
+    music = _select_music_track()
+    if music:
+        pre_music = output_path + ".no_music.mp4"
+        _concat_clips(clip_paths, pre_music)
+        print(f"  [music] mixing {os.path.basename(music)}")
+        _mix_background_music(pre_music, music, output_path)
+        os.remove(pre_music)
+    else:
+        _concat_clips(clip_paths, output_path)
+
+    for p in clip_paths:
+        if os.path.exists(p):
+            os.remove(p)
