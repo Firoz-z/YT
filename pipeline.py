@@ -5,10 +5,10 @@ import random
 from datetime import date, datetime, timedelta, timezone
 
 from word_fetcher import fetch_word_data, download_audio
-from video_builder import create_short, create_long_video
+from video_builder import create_short, create_long_video  # noqa: F401 — keep for future use
 from image_fetcher import fetch_word_images
 from llm import enrich_word_data
-from uploader import upload_both
+from uploader import upload_short_only, upload_both  # noqa: F401 — keep for future use
 from config import TEMP_DIR, OUTPUT_DIR
 
 VIDEOS_PER_DAY      = 4
@@ -40,9 +40,9 @@ def _log_upload(word_data: dict, short_id: str, video_id: str, slot: int) -> Non
     # Markdown table cells can't contain raw pipes — escape them
     defn     = defn.replace("|", "\\|")
     short_url = f"https://youtube.com/shorts/{short_id}"
-    video_url = f"https://youtube.com/watch?v={video_id}"
+    video_col = f"[video](https://youtube.com/watch?v={video_id})" if video_id else "—"
     row = (f"| {today} | {slot} | {word} | {phonetic} | {pos} | "
-           f"{defn} | [short]({short_url}) | [video]({video_url}) |\n")
+           f"{defn} | [short]({short_url}) | {video_col} |\n")
     with open(path, "a", encoding="utf-8") as f:
         f.write(row)
     print(f"  history → {UPLOAD_LOG}")
@@ -160,20 +160,16 @@ def run(slot: int = 0) -> None:
     short_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_s{slot}_short.mp4")
     create_short(word_data, pron_arg, short_path, word_images=word_images)
 
-    # 6 — build Long video (horizontal 16:9, intro → phonetic → definition → example → tip)
-    long_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_s{slot}_long.mp4")
-    create_long_video(word_data, pron_arg, long_path, word_images=word_images)
+    # 6 — (long video disabled — code kept, re-enable by switching to upload_both)
+    # long_path = os.path.join(OUTPUT_DIR, f"{word}_{today}_s{slot}_long.mp4")
+    # create_long_video(word_data, pron_arg, long_path, word_images=word_images)
 
-    # 7 — upload both; add long video to playlist if configured
-    playlist_id = os.environ.get("YOUTUBE_PLAYLIST_ID", "")
-    ids = upload_both(short_path, long_path, word_data, playlist_id=playlist_id)
-    short_id = ids["short_id"]
-    video_id = ids["video_id"]
+    # 7 — upload Short only
+    short_id = upload_short_only(short_path, word_data)
     print(f"  short  → https://youtube.com/shorts/{short_id}")
-    print(f"  video  → https://youtube.com/watch?v={video_id}")
 
     # 8 — append to upload history (committed back by the workflow)
-    _log_upload(word_data, short_id, video_id, slot)
+    _log_upload(word_data, short_id, "", slot)
 
     # cleanup
     if os.path.exists(pron_path):
